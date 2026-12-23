@@ -35,13 +35,23 @@ Write-Host "Compilando FastGamesOverlay.exe..."
 
 # /codepage:65001 preserva acentos UTF-8 (os fontes não têm BOM).
 # System.Core é necessário para HashSet<T>.
-& $Csc /nologo /optimize+ /codepage:65001 /utf8output /target:winexe /platform:anycpu `
-    /out:$OutOverlay `
-    /r:System.dll `
-    /r:System.Core.dll `
-    /r:System.Drawing.dll `
-    /r:System.Windows.Forms.dll `
-    $SrcOverlay
+# Argumentos vão em array com strings entre aspas para o PowerShell expandir
+# caminhos e não tratar a vírgula de /resource: como operador de array.
+$overlayArgs = @(
+    "/nologo",
+    "/optimize+",
+    "/codepage:65001",
+    "/utf8output",
+    "/target:winexe",
+    "/platform:anycpu",
+    "/out:$OutOverlay",
+    "/r:System.dll",
+    "/r:System.Core.dll",
+    "/r:System.Drawing.dll",
+    "/r:System.Windows.Forms.dll",
+    "$SrcOverlay"
+)
+& $Csc @overlayArgs
 
 if ($LASTEXITCODE -ne 0) {
     throw "Falha ao compilar FastGamesOverlay.exe (csc exit $LASTEXITCODE)."
@@ -55,13 +65,21 @@ Write-Host "Compilando FastGamesOverlay-Setup.exe (recurso embutido: FastGamesOv
 
 # O identificador após a vírgula precisa ser exatamente "FastGamesOverlay.exe",
 # o mesmo nome lido por GetManifestResourceStream em FastGamesOverlaySetup.cs.
-& $Csc /nologo /optimize+ /codepage:65001 /utf8output /target:winexe /platform:anycpu `
-    /out:$OutSetup `
-    /r:System.dll `
-    /r:System.Drawing.dll `
-    /r:System.Windows.Forms.dll `
-    /resource:$OutOverlay,FastGamesOverlay.exe `
-    $SrcSetup
+$setupArgs = @(
+    "/nologo",
+    "/optimize+",
+    "/codepage:65001",
+    "/utf8output",
+    "/target:winexe",
+    "/platform:anycpu",
+    "/out:$OutSetup",
+    "/r:System.dll",
+    "/r:System.Drawing.dll",
+    "/r:System.Windows.Forms.dll",
+    "/resource:$OutOverlay,FastGamesOverlay.exe",
+    "$SrcSetup"
+)
+& $Csc @setupArgs
 
 if ($LASTEXITCODE -ne 0) {
     throw "Falha ao compilar FastGamesOverlay-Setup.exe (csc exit $LASTEXITCODE)."
