@@ -23,7 +23,7 @@ Overlay externo para Windows com HUD de FPS ao vivo, perfis de desempenho e otim
 
 ## Download (recomendado)
 
-1. Abra a aba **[Releases](https://github.com/ninezinsxz/Fast-Games/releases)** deste repositório
+1. Abra a aba **[Releases](https://github.com/ninezinsxz/Fast-Games-Overlay-v2.0/releases)** deste repositório
 2. Baixe **`FastGamesOverlay-Setup.exe`**
 3. Execute o instalador (atalho na Área de Trabalho e início com o Windows são opcionais)
 4. Use **F8** para o Menu e **F9** para o FPS
