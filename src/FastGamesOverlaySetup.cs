@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -10,16 +12,234 @@ using Microsoft.Win32;
 
 namespace FastGamesOverlaySetup
 {
+    public static class Ui
+    {
+        public static readonly Color Bg = Color.FromArgb(11, 14, 20);
+        public static readonly Color Surface = Color.FromArgb(18, 23, 34);
+        public static readonly Color Card = Color.FromArgb(24, 32, 48);
+        public static readonly Color Border = Color.FromArgb(35, 46, 69);
+        public static readonly Color Cyan = Color.FromArgb(0, 229, 255);
+        public static readonly Color Emerald = Color.FromArgb(0, 230, 118);
+        public static readonly Color Amber = Color.FromArgb(255, 179, 0);
+        public static readonly Color Coral = Color.FromArgb(255, 82, 82);
+        public static readonly Color Text = Color.FromArgb(236, 242, 250);
+        public static readonly Color Muted = Color.FromArgb(148, 163, 184);
+        public static readonly Color Hover = Color.FromArgb(28, 38, 56);
+
+        public static readonly Font F8 = new Font("Segoe UI", 8f);
+        public static readonly Font F8B = new Font("Segoe UI", 8f, FontStyle.Bold);
+        public static readonly Font F9 = new Font("Segoe UI", 9f);
+        public static readonly Font F9B = new Font("Segoe UI", 9f, FontStyle.Bold);
+        public static readonly Font F11B = new Font("Segoe UI", 11f, FontStyle.Bold);
+        public static readonly Font F14B = new Font("Segoe UI", 14f, FontStyle.Bold);
+
+        public static GraphicsPath RoundRect(Rectangle b, int r)
+        {
+            GraphicsPath p = new GraphicsPath();
+            int d = r * 2;
+            if (d > b.Width) d = b.Width;
+            if (d > b.Height) d = b.Height;
+            if (d < 2) { p.AddRectangle(b); return p; }
+            p.AddArc(b.X, b.Y, d, d, 180, 90);
+            p.AddArc(b.Right - d, b.Y, d, d, 270, 90);
+            p.AddArc(b.Right - d, b.Bottom - d, d, d, 0, 90);
+            p.AddArc(b.X, b.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void Prep(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        }
+    }
+
+    public class FgButton : Control
+    {
+        public string Caption = "";
+        public Color Fill = Ui.Emerald;
+        public Color Fill2 = Color.Empty;
+        public Color TextColor = Color.FromArgb(8, 16, 20);
+        public bool Ghost = false;
+        private bool _hover;
+        private bool _down;
+
+        public FgButton()
+        {
+            this.DoubleBuffered = true;
+            this.Cursor = Cursors.Hand;
+            this.Size = new Size(160, 40);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            Color fill = Fill;
+            if (!this.Enabled) fill = Color.FromArgb(50, 60, 78);
+            else if (_down) fill = ControlPaint.Dark(fill, 0.08f);
+            else if (_hover) fill = ControlPaint.Light(fill, 0.12f);
+
+            using (GraphicsPath path = Ui.RoundRect(r, 10))
+            {
+                if (Ghost)
+                {
+                    using (Brush b = new SolidBrush(_hover ? Ui.Hover : Ui.Card))
+                        g.FillPath(b, path);
+                    using (Pen p = new Pen(_hover ? Ui.Cyan : Ui.Border, 1f))
+                        g.DrawPath(p, path);
+                }
+                else if (Fill2.A > 0 && this.Enabled)
+                {
+                    using (LinearGradientBrush lg = new LinearGradientBrush(r, fill, Fill2, 0f))
+                        g.FillPath(lg, path);
+                }
+                else
+                {
+                    using (Brush b = new SolidBrush(fill))
+                        g.FillPath(b, path);
+                }
+            }
+            Color tc = !this.Enabled ? Ui.Muted : (Ghost ? Ui.Text : TextColor);
+            SizeF sz = g.MeasureString(Caption, Ui.F9B);
+            using (Brush tb = new SolidBrush(tc))
+                g.DrawString(Caption, Ui.F9B, tb, (this.Width - sz.Width) / 2f, (this.Height - sz.Height) / 2f);
+        }
+    }
+
+    public class FgToggle : Control
+    {
+        private bool _checked = true;
+        public event EventHandler CheckedChanged;
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked == value) return;
+                _checked = value;
+                Invalidate();
+                if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+            }
+        }
+
+        public FgToggle()
+        {
+            this.DoubleBuffered = true;
+            this.Size = new Size(46, 24);
+            this.Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            Checked = !Checked;
+            base.OnClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 1, this.Width - 1, this.Height - 3);
+            using (GraphicsPath path = Ui.RoundRect(r, 11))
+            using (Brush b = new SolidBrush(_checked ? Ui.Emerald : Color.FromArgb(42, 52, 72)))
+                g.FillPath(b, path);
+            int knob = 16;
+            int x = _checked ? this.Width - knob - 5 : 4;
+            using (Brush kb = new SolidBrush(Color.White))
+                g.FillEllipse(kb, x, 4, knob, knob);
+        }
+    }
+
+    public class FgProgress : Control
+    {
+        public int Value = 0;
+        public FgProgress()
+        {
+            this.DoubleBuffered = true;
+            this.Height = 12;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            using (GraphicsPath path = Ui.RoundRect(r, 6))
+            using (Brush b = new SolidBrush(Color.FromArgb(42, 52, 72)))
+                g.FillPath(b, path);
+            int w = (int)Math.Round((this.Width - 1) * (Math.Max(0, Math.Min(100, Value)) / 100.0));
+            if (w > 6)
+            {
+                Rectangle fr = new Rectangle(0, 0, w, this.Height - 1);
+                using (GraphicsPath path = Ui.RoundRect(fr, 6))
+                using (LinearGradientBrush lg = new LinearGradientBrush(fr, Ui.Cyan, Ui.Emerald, 0f))
+                    g.FillPath(lg, path);
+            }
+        }
+    }
+
+    public class FgWinButton : Control
+    {
+        public bool IsClose = false;
+        private bool _hover;
+        public FgWinButton()
+        {
+            this.DoubleBuffered = true;
+            this.Size = new Size(36, 28);
+            this.Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            if (_hover)
+            {
+                Color bg = IsClose ? Color.FromArgb(180, Ui.Coral) : Ui.Hover;
+                using (GraphicsPath path = Ui.RoundRect(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 8))
+                using (Brush b = new SolidBrush(bg))
+                    g.FillPath(b, path);
+            }
+            using (Pen p = new Pen(_hover && IsClose ? Color.White : Ui.Muted, 1.6f))
+            {
+                if (IsClose)
+                {
+                    g.DrawLine(p, 12, 9, 24, 19);
+                    g.DrawLine(p, 24, 9, 12, 19);
+                }
+                else g.DrawLine(p, 11, 14, 25, 14);
+            }
+        }
+    }
+
     public class SetupForm : Form
     {
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+
         private TextBox _txtPath;
-        private CheckBox _chkDesktop;
-        private CheckBox _chkStartup;
-        private CheckBox _chkLaunch;
-        private ProgressBar _progress;
+        private FgToggle _chkDesktop;
+        private FgToggle _chkStartup;
+        private FgToggle _chkLaunch;
+        private FgProgress _progress;
         private Label _lblStatus;
-        private Button _btnInstall;
-        private Button _btnUninstall;
+        private FgButton _btnInstall;
+        private FgButton _btnUninstall;
+        private FgButton _btnLaunch;
 
         public static readonly string DefaultInstallDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -27,162 +247,277 @@ namespace FastGamesOverlaySetup
 
         public SetupForm()
         {
-            this.Text = "Instalador — Fast Games Overlay v2.0";
-            this.Size = new Size(490, 355);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
+            this.Text = "Instalador — Fast Games Overlay v2.1";
+            this.FormBorderStyle = FormBorderStyle.None;
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(18, 22, 30);
-            this.ForeColor = Color.White;
-            this.Font = new Font("Segoe UI", 9.2f);
+            this.BackColor = Ui.Bg;
+            this.ForeColor = Ui.Text;
+            this.Font = Ui.F9;
+            this.DoubleBuffered = true;
+            this.AutoScaleMode = AutoScaleMode.None;
+            this.ClientSize = new Size(620, 640);
+            this.MaximizeBox = false;
 
             BuildUI();
             UpdateInstalledState();
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyRoundRegion();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (Pen p = new Pen(Ui.Border, 1f))
+                e.Graphics.DrawRectangle(p, 0, 0, this.Width - 1, this.Height - 1);
+        }
+
+        private void ApplyRoundRegion()
+        {
+            using (GraphicsPath path = Ui.RoundRect(new Rectangle(0, 0, this.Width, this.Height), 14))
+                this.Region = new Region(path);
+        }
+
         private void BuildUI()
         {
-            Panel header = new Panel();
-            header.Dock = DockStyle.Top;
-            header.Height = 68;
-            header.BackColor = Color.FromArgb(12, 16, 24);
-            this.Controls.Add(header);
+            Panel title = new Panel();
+            title.Dock = DockStyle.Top;
+            title.Height = 58;
+            title.BackColor = Ui.Surface;
+            title.MouseDown += DragWindow;
+            title.Paint += PaintTitle;
+            this.Controls.Add(title);
 
-            Label lblTitle = new Label();
-            lblTitle.Text = "FAST GAMES OVERLAY v2.0";
-            lblTitle.Font = new Font("Segoe UI", 13.5f, FontStyle.Bold);
-            lblTitle.ForeColor = Color.FromArgb(0, 175, 255);
-            lblTitle.Location = new Point(16, 10);
-            lblTitle.AutoSize = true;
-            header.Controls.Add(lblTitle);
+            FgWinButton btnMin = new FgWinButton();
+            btnMin.Location = new Point(this.ClientSize.Width - 84, 15);
+            btnMin.Click += delegate { this.WindowState = FormWindowState.Minimized; };
+            title.Controls.Add(btnMin);
 
-            Label lblSub = new Label();
-            lblSub.Text = "HUD de FPS ao vivo • Fortnite • Minecraft/TLauncher • Qualquer Jogo • Otimizador de PC";
-            lblSub.Font = new Font("Segoe UI", 8.3f);
-            lblSub.ForeColor = Color.FromArgb(175, 195, 215);
-            lblSub.Location = new Point(17, 38);
-            lblSub.AutoSize = true;
-            header.Controls.Add(lblSub);
+            FgWinButton btnClose = new FgWinButton();
+            btnClose.IsClose = true;
+            btnClose.Location = new Point(this.ClientSize.Width - 44, 15);
+            btnClose.Click += delegate { this.Close(); };
+            title.Controls.Add(btnClose);
+
+            this.Controls.Add(MakeFeat(24, 78, 180, 86, "HUD de FPS", "Contador ao vivo, F9"));
+            this.Controls.Add(MakeFeat(220, 78, 180, 86, "Fortnite / MC", "Perfis 1080p"));
+            this.Controls.Add(MakeFeat(416, 78, 180, 86, "Otimizar PC", "Sem injeção"));
 
             Label lblDir = new Label();
-            lblDir.Text = "Pasta de instalação:";
-            lblDir.Location = new Point(18, 82);
+            lblDir.Text = "Pasta de instalação";
+            lblDir.Location = new Point(24, 182);
             lblDir.AutoSize = true;
+            lblDir.ForeColor = Ui.Muted;
+            lblDir.BackColor = Ui.Bg;
+            lblDir.Font = Ui.F8B;
             this.Controls.Add(lblDir);
 
             _txtPath = new TextBox();
             _txtPath.Text = DefaultInstallDir;
-            _txtPath.Location = new Point(18, 104);
-            _txtPath.Size = new Size(436, 24);
-            _txtPath.BackColor = Color.FromArgb(28, 35, 48);
-            _txtPath.ForeColor = Color.White;
+            _txtPath.Location = new Point(24, 204);
+            _txtPath.Size = new Size(572, 28);
+            _txtPath.BackColor = Ui.Card;
+            _txtPath.ForeColor = Ui.Text;
+            _txtPath.BorderStyle = BorderStyle.FixedSingle;
+            _txtPath.Font = Ui.F9;
             this.Controls.Add(_txtPath);
 
-            _chkDesktop = new CheckBox();
-            _chkDesktop.Text = "Criar atalho na Área de Trabalho";
-            _chkDesktop.Checked = true;
-            _chkDesktop.Location = new Point(18, 140);
-            _chkDesktop.AutoSize = true;
-            this.Controls.Add(_chkDesktop);
+            AddOption("Criar atalho na Área de Trabalho", 24, 252, out _chkDesktop);
+            AddOption("Iniciar automaticamente com o Windows", 24, 292, out _chkStartup);
+            AddOption("Abrir Fast Games Overlay ao concluir", 24, 332, out _chkLaunch);
 
-            _chkStartup = new CheckBox();
-            _chkStartup.Text = "Iniciar automaticamente com o Windows";
-            _chkStartup.Checked = true;
-            _chkStartup.Location = new Point(18, 166);
-            _chkStartup.AutoSize = true;
-            this.Controls.Add(_chkStartup);
-
-            _chkLaunch = new CheckBox();
-            _chkLaunch.Text = "Abrir Fast Games Overlay ao concluir";
-            _chkLaunch.Checked = true;
-            _chkLaunch.Location = new Point(18, 192);
-            _chkLaunch.AutoSize = true;
-            this.Controls.Add(_chkLaunch);
-
-            _progress = new ProgressBar();
-            _progress.Location = new Point(18, 224);
-            _progress.Size = new Size(436, 16);
-            _progress.Style = ProgressBarStyle.Continuous;
+            _progress = new FgProgress();
+            _progress.Location = new Point(24, 384);
+            _progress.Size = new Size(572, 12);
             this.Controls.Add(_progress);
 
             _lblStatus = new Label();
             _lblStatus.Text = "Pronto para instalar.";
-            _lblStatus.Location = new Point(18, 246);
-            _lblStatus.Size = new Size(436, 20);
-            _lblStatus.ForeColor = Color.FromArgb(140, 225, 175);
+            _lblStatus.Location = new Point(24, 406);
+            _lblStatus.Size = new Size(572, 40);
+            _lblStatus.ForeColor = Ui.Emerald;
+            _lblStatus.BackColor = Ui.Bg;
+            _lblStatus.Font = Ui.F9;
             this.Controls.Add(_lblStatus);
 
-            _btnInstall = new Button();
-            _btnInstall.Text = "Instalar";
-            _btnInstall.Location = new Point(18, 272);
-            _btnInstall.Size = new Size(210, 34);
-            _btnInstall.FlatStyle = FlatStyle.Flat;
-            _btnInstall.FlatAppearance.BorderSize = 0;
-            _btnInstall.BackColor = Color.FromArgb(20, 165, 95);
-            _btnInstall.ForeColor = Color.White;
-            _btnInstall.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _btnInstall.Cursor = Cursors.Hand;
+            _btnInstall = new FgButton();
+            _btnInstall.Caption = "Instalar";
+            _btnInstall.Fill = Ui.Cyan;
+            _btnInstall.Fill2 = Ui.Emerald;
+            _btnInstall.Location = new Point(24, 460);
+            _btnInstall.Size = new Size(276, 46);
             _btnInstall.Click += OnInstallClick;
             this.Controls.Add(_btnInstall);
 
-            _btnUninstall = new Button();
-            _btnUninstall.Text = "Desinstalar";
-            _btnUninstall.Location = new Point(244, 272);
-            _btnUninstall.Size = new Size(210, 34);
-            _btnUninstall.FlatStyle = FlatStyle.Flat;
-            _btnUninstall.FlatAppearance.BorderSize = 0;
-            _btnUninstall.BackColor = Color.FromArgb(175, 55, 55);
-            _btnUninstall.ForeColor = Color.White;
-            _btnUninstall.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _btnUninstall.Cursor = Cursors.Hand;
+            _btnUninstall = new FgButton();
+            _btnUninstall.Caption = "Desinstalar";
+            _btnUninstall.Fill = Ui.Coral;
+            _btnUninstall.TextColor = Color.White;
+            _btnUninstall.Location = new Point(320, 460);
+            _btnUninstall.Size = new Size(276, 46);
             _btnUninstall.Click += OnUninstallClick;
             this.Controls.Add(_btnUninstall);
+
+            _btnLaunch = new FgButton();
+            _btnLaunch.Caption = "Abrir Fast Games Overlay";
+            _btnLaunch.Fill = Ui.Emerald;
+            _btnLaunch.Location = new Point(24, 520);
+            _btnLaunch.Size = new Size(572, 46);
+            _btnLaunch.Visible = false;
+            _btnLaunch.Click += delegate { LaunchInstalled(); this.Close(); };
+            this.Controls.Add(_btnLaunch);
+
+            Label foot = new Label();
+            foot.Text = "F8 abre o menu   •   F9 mostra o FPS   •   overlay externo, seguro para anti-cheat";
+            foot.Location = new Point(24, 586);
+            foot.Size = new Size(572, 22);
+            foot.ForeColor = Ui.Muted;
+            foot.BackColor = Ui.Bg;
+            foot.Font = Ui.F8;
+            this.Controls.Add(foot);
+        }
+
+        private Panel MakeFeat(int x, int y, int w, int h, string title, string sub)
+        {
+            Panel p = new Panel();
+            p.Location = new Point(x, y);
+            p.Size = new Size(w, h);
+            p.BackColor = Ui.Card;
+            p.Paint += delegate(object sender, PaintEventArgs e) {
+                Graphics g = e.Graphics;
+                Ui.Prep(g);
+                Rectangle r = new Rectangle(0, 0, p.Width - 1, p.Height - 1);
+                using (GraphicsPath path = Ui.RoundRect(r, 12))
+                using (Brush b = new SolidBrush(Ui.Card))
+                using (Pen pen = new Pen(Ui.Border, 1f))
+                {
+                    g.FillPath(b, path);
+                    g.DrawPath(pen, path);
+                }
+                using (Brush tb = new SolidBrush(Ui.Text))
+                    g.DrawString(title, Ui.F9B, tb, 14, 18);
+                using (Brush sb = new SolidBrush(Ui.Muted))
+                    g.DrawString(sub, Ui.F8, sb, 14, 44);
+            };
+            return p;
+        }
+
+        private void AddOption(string text, int x, int y, out FgToggle toggle)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.Location = new Point(x, y);
+            l.AutoSize = true;
+            l.ForeColor = Ui.Text;
+            l.BackColor = Ui.Bg;
+            l.Font = Ui.F9;
+            this.Controls.Add(l);
+            toggle = new FgToggle();
+            toggle.Checked = true;
+            toggle.Location = new Point(550, y - 2);
+            this.Controls.Add(toggle);
+        }
+
+        private void PaintTitle(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            using (GraphicsPath badge = Ui.RoundRect(new Rectangle(18, 14, 32, 30), 8))
+            using (Brush bb = new SolidBrush(Color.FromArgb(16, 28, 40)))
+            using (Pen bp = new Pen(Ui.Cyan, 1.4f))
+            {
+                g.FillPath(bb, badge);
+                g.DrawPath(bp, badge);
+            }
+            using (Brush fb = new SolidBrush(Ui.Cyan))
+                g.DrawString("FG", Ui.F9B, fb, 23, 20);
+            using (Brush tb = new SolidBrush(Ui.Text))
+                g.DrawString("FAST GAMES OVERLAY", Ui.F11B, tb, 60, 12);
+            using (Brush sb = new SolidBrush(Ui.Muted))
+                g.DrawString("Instalador v2.1  •  HUD, perfis e otimizador", Ui.F8, sb, 60, 32);
+            using (Pen line = new Pen(Ui.Border, 1f))
+                g.DrawLine(line, 0, 57, this.Width, 57);
+        }
+
+        private void DragWindow(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                ReleaseCapture();
+                SendMessage(this.Handle, 0xA1, 0x2, 0);
+            }
         }
 
         private void UpdateInstalledState()
         {
             string exePath = Path.Combine(_txtPath.Text.Trim(), "FastGamesOverlay.exe");
             bool installed = File.Exists(exePath);
-            _btnInstall.Text = installed ? "Atualizar / Reinstalar" : "Instalar";
+            _btnInstall.Caption = installed ? "Atualizar / Reinstalar" : "Instalar";
+            _btnInstall.Invalidate();
             _btnUninstall.Enabled = installed;
+            _btnUninstall.Invalidate();
         }
 
         private void OnInstallClick(object sender, EventArgs e)
         {
             _btnInstall.Enabled = false;
             _btnUninstall.Enabled = false;
+            _btnInstall.Invalidate();
+            _btnUninstall.Invalidate();
             try
             {
                 _progress.Value = 20;
+                _progress.Invalidate();
                 _lblStatus.Text = "Instalando Fast Games Overlay...";
+                _lblStatus.ForeColor = Ui.Cyan;
                 Application.DoEvents();
 
                 string err;
-                bool ok = DoInstall(_txtPath.Text.Trim(), _chkDesktop.Checked, _chkStartup.Checked, _chkLaunch.Checked, out err);
+                bool ok = DoInstall(_txtPath.Text.Trim(), _chkDesktop.Checked, _chkStartup.Checked, false, out err);
                 _progress.Value = ok ? 100 : 0;
+                _progress.Invalidate();
                 if (ok)
                 {
-                    _lblStatus.Text = "Instalação concluída com sucesso!";
-                    MessageBox.Show("Fast Games Overlay v2.0 instalado com sucesso!\n\nUse F8 para abrir o Menu e F9 para mostrar/esconder o FPS.",
-                        "Fast Games Overlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    this.Close();
+                    _lblStatus.Text = "Instalação concluída. Use F8 para o menu e F9 para o FPS.";
+                    _lblStatus.ForeColor = Ui.Emerald;
+                    _btnLaunch.Visible = true;
+                    if (_chkLaunch.Checked) LaunchInstalled();
                 }
                 else
                 {
                     _lblStatus.Text = "Erro: " + err;
-                    MessageBox.Show("Erro ao instalar: " + err, "Fast Games Overlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    _lblStatus.ForeColor = Ui.Coral;
                 }
             }
             finally
             {
                 _btnInstall.Enabled = true;
+                _btnInstall.Invalidate();
                 UpdateInstalledState();
             }
         }
 
+        private void LaunchInstalled()
+        {
+            try
+            {
+                string dir = _txtPath.Text.Trim();
+                string targetExe = Path.Combine(dir, "FastGamesOverlay.exe");
+                if (!File.Exists(targetExe)) return;
+                ProcessStartInfo psi = new ProcessStartInfo(targetExe);
+                psi.WorkingDirectory = dir;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch { }
+        }
+
         private void OnUninstallClick(object sender, EventArgs e)
         {
-            if (MessageBox.Show("Deseja desinstalar o Fast Games Overlay?", "Confirmar Desinstalação",
+            if (MessageBox.Show("Deseja desinstalar o Fast Games Overlay?", "Confirmar desinstalação",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
@@ -190,13 +525,17 @@ namespace FastGamesOverlaySetup
             bool ok = DoUninstall(_txtPath.Text.Trim(), out err);
             if (ok)
             {
+                _btnLaunch.Visible = false;
+                _progress.Value = 0;
+                _progress.Invalidate();
                 _lblStatus.Text = "Desinstalado com sucesso.";
-                MessageBox.Show("Fast Games Overlay foi removido do PC.", "Fast Games Overlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _lblStatus.ForeColor = Ui.Emerald;
                 UpdateInstalledState();
             }
             else
             {
-                MessageBox.Show("Erro ao desinstalar: " + err, "Fast Games Overlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                _lblStatus.Text = "Erro ao desinstalar: " + err;
+                _lblStatus.ForeColor = Ui.Coral;
             }
         }
 
@@ -221,7 +560,6 @@ namespace FastGamesOverlaySetup
                     }
                 }
 
-                // Copy self as uninstaller inside installDir
                 string selfExe = Assembly.GetExecutingAssembly().Location;
                 string uninstExe = Path.Combine(installDir, "FastGamesOverlay-Setup.exe");
                 try
@@ -231,32 +569,30 @@ namespace FastGamesOverlaySetup
                 }
                 catch { }
 
-                // Shortcuts
                 string startMenuDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Fast Games Overlay");
                 Directory.CreateDirectory(startMenuDir);
-                CreateShortcut(Path.Combine(startMenuDir, "Fast Games Overlay.lnk"), targetExe, installDir, "Fast Games Overlay v2.0 (F8 Menu | F9 FPS)");
+                CreateShortcut(Path.Combine(startMenuDir, "Fast Games Overlay.lnk"), targetExe, installDir, "Fast Games Overlay v2.1 (F8 Menu | F9 FPS)");
                 CreateShortcut(Path.Combine(startMenuDir, "Desinstalar Fast Games Overlay.lnk"), uninstExe, installDir, "Desinstalar Fast Games Overlay", "/uninstall");
 
                 if (createDesktop)
                 {
                     string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                    CreateShortcut(Path.Combine(desktop, "Fast Games Overlay.lnk"), targetExe, installDir, "Fast Games Overlay v2.0");
+                    CreateShortcut(Path.Combine(desktop, "Fast Games Overlay.lnk"), targetExe, installDir, "Fast Games Overlay v2.1");
                 }
 
                 string startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
                 string startupLnk = Path.Combine(startup, "Fast Games Overlay.lnk");
                 if (createStartup)
-                    CreateShortcut(startupLnk, targetExe, installDir, "Fast Games Overlay v2.0");
+                    CreateShortcut(startupLnk, targetExe, installDir, "Fast Games Overlay v2.1");
                 else if (File.Exists(startupLnk))
                     try { File.Delete(startupLnk); } catch { }
 
-                // Register in Windows Uninstall (HKCU - no UAC needed)
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FastGamesOverlay"))
                 {
                     if (key != null)
                     {
-                        key.SetValue("DisplayName", "Fast Games Overlay v2.0");
-                        key.SetValue("DisplayVersion", "2.0.0");
+                        key.SetValue("DisplayName", "Fast Games Overlay v2.1");
+                        key.SetValue("DisplayVersion", "2.1.0");
                         key.SetValue("Publisher", "Agente Fast Games");
                         key.SetValue("InstallLocation", installDir);
                         key.SetValue("DisplayIcon", targetExe);
@@ -369,12 +705,12 @@ namespace FastGamesOverlaySetup
             Application.SetCompatibleTextRenderingDefault(false);
             if (uninstall)
             {
-                if (MessageBox.Show("Deseja desinstalar o Fast Games Overlay v2.0?", "Desinstalar",
+                if (MessageBox.Show("Deseja desinstalar o Fast Games Overlay v2.1?", "Desinstalar",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 {
                     string err;
                     if (DoUninstall(DefaultInstallDir, out err))
-                        MessageBox.Show("Fast Games Overlay desinstalado com sucesso!", "Fast Games Overlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show("Fast Games Overlay desinstalado com sucesso.", "Fast Games Overlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     else
                         MessageBox.Show("Erro ao desinstalar: " + err, "Fast Games Overlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }

@@ -42,7 +42,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FastGamesOverlay-v2.0
+          name: FastGamesOverlay-v2.1
           path: |
             dist/FastGamesOverlay.exe
             dist/FastGamesOverlay-Setup.exe
@@ -56,7 +56,7 @@ jobs:
           if ("${{ github.ref }}" -like "refs/tags/*") {
             $tag = "${{ github.ref_name }}"
           } else {
-            $tag = "v2.0.0"
+            $tag = "v2.1.0"
           }
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
           Write-Host "Release tag: $tag"
@@ -74,7 +74,7 @@ jobs:
             dist/FastGamesOverlay-Setup.exe
             dist/FastGamesOverlay.exe
           body: |
-            ## Fast Games Overlay v2.0
+            ## Fast Games Overlay v2.1
 
             Overlay externo multi-jogo com HUD de FPS ao vivo.
 
