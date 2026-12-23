@@ -1,4 +1,4 @@
-# Compila o Fast Games Overlay v2.0 e o instalador com o csc.exe do .NET Framework 4.x.
+# Compila o Fast Games Overlay v2.1 e o instalador com o csc.exe do .NET Framework 4.x.
 # Uso (Windows):  .\build.ps1
 # Saída: dist\FastGamesOverlay.exe  e  dist\FastGamesOverlay-Setup.exe
 

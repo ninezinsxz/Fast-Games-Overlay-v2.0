@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -20,6 +21,9 @@ namespace FastGamesOverlay
         public bool OnlyShowWhenGameRunning = false;
         public bool HudVisible = true;
         public bool AutoGameBooster = true;
+        public string HudCorner = "TopLeft";
+        public int HudOpacity = 92;
+        public bool HudDetailed = false;
 
         // Fortnite Profile (Always 1920x1080, >60 FPS)
         public string FnProfile = "Desempenho";
@@ -202,6 +206,9 @@ namespace FastGamesOverlay
                 c.OnlyShowWhenGameRunning = ReadBool(t, "OnlyShowWhenGameRunning", c.OnlyShowWhenGameRunning);
                 c.HudVisible = ReadBool(t, "HudVisible", c.HudVisible);
                 c.AutoGameBooster = ReadBool(t, "AutoGameBooster", c.AutoGameBooster);
+                c.HudCorner = ReadStr(t, "HudCorner", c.HudCorner);
+                c.HudOpacity = ReadInt(t, "HudOpacity", c.HudOpacity);
+                c.HudDetailed = ReadBool(t, "HudDetailed", c.HudDetailed);
 
                 c.FnProfile = ReadStr(t, "FnProfile", c.FnProfile);
                 c.FnResX = ReadInt(t, "FnResX", c.FnResX);
@@ -260,6 +267,9 @@ namespace FastGamesOverlay
                 AppendBool(sb, "OnlyShowWhenGameRunning", c.OnlyShowWhenGameRunning, true);
                 AppendBool(sb, "HudVisible", c.HudVisible, true);
                 AppendBool(sb, "AutoGameBooster", c.AutoGameBooster, true);
+                AppendStr(sb, "HudCorner", c.HudCorner, true);
+                AppendInt(sb, "HudOpacity", c.HudOpacity, true);
+                AppendBool(sb, "HudDetailed", c.HudDetailed, true);
 
                 AppendStr(sb, "FnProfile", c.FnProfile, true);
                 AppendInt(sb, "FnResX", c.FnResX, true);
@@ -707,6 +717,30 @@ namespace FastGamesOverlay
                 MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
                 if (GlobalMemoryStatusEx(mem))
                     return (long)(mem.ullAvailPhys / (1024UL * 1024UL));
+            }
+            catch { }
+            return 0;
+        }
+
+        public static int GetRamLoadPercent()
+        {
+            try
+            {
+                MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(mem))
+                    return (int)mem.dwMemoryLoad;
+            }
+            catch { }
+            return 0;
+        }
+
+        public static long GetTotalRamMB()
+        {
+            try
+            {
+                MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(mem))
+                    return (long)(mem.ullTotalPhys / (1024UL * 1024UL));
             }
             catch { }
             return 0;
@@ -1265,6 +1299,8 @@ namespace FastGamesOverlay
 
         public static int SampleFps()
         {
+            try
+            {
             DWM_TIMING_INFO info = new DWM_TIMING_INFO();
             info.cbSize = (uint)Marshal.SizeOf(typeof(DWM_TIMING_INFO));
             if (DwmGetCompositionTimingInfo(IntPtr.Zero, ref info) != 0)
@@ -1307,6 +1343,612 @@ namespace FastGamesOverlay
             else _smoothedFps = _smoothedFps * 0.45 + instant * 0.55;
 
             return (int)Math.Round(_smoothedFps);
+            }
+            catch
+            {
+                if (_smoothedFps <= 0) _smoothedFps = 60;
+                return (int)Math.Round(_smoothedFps);
+            }
+        }
+    }
+
+    // ==================== THEME & DRAW HELPERS ====================
+    public static class Ui
+    {
+        public static readonly Color Bg = Color.FromArgb(11, 14, 20);
+        public static readonly Color Surface = Color.FromArgb(18, 23, 34);
+        public static readonly Color Card = Color.FromArgb(24, 32, 48);
+        public static readonly Color Border = Color.FromArgb(35, 46, 69);
+        public static readonly Color Cyan = Color.FromArgb(0, 229, 255);
+        public static readonly Color Emerald = Color.FromArgb(0, 230, 118);
+        public static readonly Color Amber = Color.FromArgb(255, 179, 0);
+        public static readonly Color Coral = Color.FromArgb(255, 82, 82);
+        public static readonly Color Text = Color.FromArgb(236, 242, 250);
+        public static readonly Color Muted = Color.FromArgb(148, 163, 184);
+        public static readonly Color Hover = Color.FromArgb(28, 38, 56);
+        public static readonly Color Dim = Color.FromArgb(90, 104, 128);
+
+        public static readonly Font F8 = new Font("Segoe UI", 8f);
+        public static readonly Font F8B = new Font("Segoe UI", 8f, FontStyle.Bold);
+        public static readonly Font F9 = new Font("Segoe UI", 9f);
+        public static readonly Font F9B = new Font("Segoe UI", 9f, FontStyle.Bold);
+        public static readonly Font F10B = new Font("Segoe UI", 10f, FontStyle.Bold);
+        public static readonly Font F11B = new Font("Segoe UI", 11f, FontStyle.Bold);
+        public static readonly Font F13B = new Font("Segoe UI", 13f, FontStyle.Bold);
+        public static readonly Font F22B = new Font("Segoe UI", 22f, FontStyle.Bold);
+        public static readonly Font F28B = new Font("Segoe UI", 28f, FontStyle.Bold);
+
+        public static GraphicsPath RoundRect(Rectangle b, int r)
+        {
+            GraphicsPath p = new GraphicsPath();
+            int d = r * 2;
+            if (b.Width <= 0 || b.Height <= 0)
+            {
+                p.AddRectangle(b);
+                return p;
+            }
+            if (d > b.Width) d = b.Width;
+            if (d > b.Height) d = b.Height;
+            if (d < 2)
+            {
+                p.AddRectangle(b);
+                return p;
+            }
+            p.AddArc(b.X, b.Y, d, d, 180, 90);
+            p.AddArc(b.Right - d, b.Y, d, d, 270, 90);
+            p.AddArc(b.Right - d, b.Bottom - d, d, d, 0, 90);
+            p.AddArc(b.X, b.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void Prep(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        }
+
+        public static Color FpsColor(int fps)
+        {
+            if (fps >= 60) return Emerald;
+            if (fps >= 35) return Amber;
+            return Coral;
+        }
+
+        public static int Clamp(int v, int min, int max)
+        {
+            return v < min ? min : (v > max ? max : v);
+        }
+
+        public static void StyleCombo(ComboBox cb)
+        {
+            cb.DropDownStyle = ComboBoxStyle.DropDownList;
+            cb.FlatStyle = FlatStyle.Flat;
+            cb.BackColor = Card;
+            cb.ForeColor = Text;
+            cb.Font = F9;
+        }
+
+        public static void StyleNumeric(NumericUpDown n)
+        {
+            n.BackColor = Card;
+            n.ForeColor = Text;
+            n.Font = F9;
+            n.BorderStyle = BorderStyle.FixedSingle;
+        }
+
+        public static Label MakeLabel(string text, int x, int y, Font font, Color color)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.Location = new Point(x, y);
+            l.AutoSize = true;
+            l.Font = font;
+            l.ForeColor = color;
+            l.BackColor = Color.Transparent;
+            return l;
+        }
+    }
+
+    public class FgCard : Panel
+    {
+        public string Title = "";
+        public Color Accent = Ui.Cyan;
+
+        public FgCard()
+        {
+            this.DoubleBuffered = true;
+            this.BackColor = Ui.Card;
+            this.Padding = new Padding(14);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            using (GraphicsPath path = Ui.RoundRect(r, 12))
+            using (Brush b = new SolidBrush(Ui.Card))
+            using (Pen p = new Pen(Ui.Border, 1f))
+            {
+                g.FillPath(b, path);
+                g.DrawPath(p, path);
+            }
+            if (!string.IsNullOrEmpty(Title))
+            {
+                using (Brush tb = new SolidBrush(Ui.Muted))
+                    g.DrawString(Title, Ui.F8B, tb, 14, 10);
+            }
+        }
+    }
+
+    public class FgButton : Control
+    {
+        public string Caption = "";
+        public Color Fill = Ui.Emerald;
+        public Color Fill2 = Color.Empty;
+        public Color TextColor = Color.FromArgb(8, 16, 20);
+        public bool Ghost = false;
+        public int Radius = 10;
+        private bool _hover;
+        private bool _down;
+
+        public FgButton()
+        {
+            this.DoubleBuffered = true;
+            this.Cursor = Cursors.Hand;
+            this.Size = new Size(140, 36);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            Color fill = Fill;
+            if (_down) fill = ControlPaint.Dark(fill, 0.08f);
+            else if (_hover) fill = ControlPaint.Light(fill, 0.12f);
+
+            using (GraphicsPath path = Ui.RoundRect(r, Radius))
+            {
+                if (Ghost)
+                {
+                    using (Brush b = new SolidBrush(_hover ? Ui.Hover : Ui.Card))
+                        g.FillPath(b, path);
+                    using (Pen p = new Pen(_hover ? Ui.Cyan : Ui.Border, 1f))
+                        g.DrawPath(p, path);
+                }
+                else if (Fill2.A > 0)
+                {
+                    using (LinearGradientBrush lg = new LinearGradientBrush(r, fill, Fill2, 0f))
+                        g.FillPath(lg, path);
+                }
+                else
+                {
+                    using (Brush b = new SolidBrush(fill))
+                        g.FillPath(b, path);
+                }
+            }
+
+            Color tc = Ghost ? Ui.Text : TextColor;
+            SizeF sz = g.MeasureString(Caption, Ui.F9B);
+            using (Brush tb = new SolidBrush(tc))
+                g.DrawString(Caption, Ui.F9B, tb, (this.Width - sz.Width) / 2f, (this.Height - sz.Height) / 2f);
+        }
+    }
+
+    public class FgToggle : Control
+    {
+        private bool _checked;
+        private bool _hover;
+        public event EventHandler CheckedChanged;
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked == value) return;
+                _checked = value;
+                Invalidate();
+                if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+            }
+        }
+
+        public FgToggle()
+        {
+            this.DoubleBuffered = true;
+            this.Size = new Size(46, 24);
+            this.Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e)
+        {
+            Checked = !Checked;
+            base.OnClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 1, this.Width - 1, this.Height - 3);
+            Color track = _checked ? Ui.Emerald : Color.FromArgb(42, 52, 72);
+            if (_hover) track = ControlPaint.Light(track, 0.08f);
+            using (GraphicsPath path = Ui.RoundRect(r, 11))
+            using (Brush b = new SolidBrush(track))
+                g.FillPath(b, path);
+
+            int knob = 16;
+            int x = _checked ? this.Width - knob - 5 : 4;
+            using (Brush kb = new SolidBrush(Color.White))
+                g.FillEllipse(kb, x, 4, knob, knob);
+        }
+    }
+
+    public class FgSlider : Control
+    {
+        public int Minimum = 0;
+        public int Maximum = 100;
+        private int _value = 50;
+        public event EventHandler ValueChanged;
+        private bool _drag;
+
+        public int Value
+        {
+            get { return _value; }
+            set
+            {
+                int v = Ui.Clamp(value, Minimum, Maximum);
+                if (_value == v) return;
+                _value = v;
+                Invalidate();
+                if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+            }
+        }
+
+        public FgSlider()
+        {
+            this.DoubleBuffered = true;
+            this.Height = 28;
+            this.Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            _drag = true;
+            SetFromX(e.X);
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (_drag) SetFromX(e.X);
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            _drag = false;
+            base.OnMouseUp(e);
+        }
+
+        private void SetFromX(int x)
+        {
+            int pad = 8;
+            int w = Math.Max(1, this.Width - pad * 2);
+            double t = (double)(x - pad) / w;
+            if (t < 0) t = 0;
+            if (t > 1) t = 1;
+            Value = Minimum + (int)Math.Round(t * (Maximum - Minimum));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            int pad = 8;
+            int y = this.Height / 2;
+            int w = this.Width - pad * 2;
+            using (Pen track = new Pen(Color.FromArgb(42, 52, 72), 4f))
+            {
+                track.StartCap = LineCap.Round;
+                track.EndCap = LineCap.Round;
+                g.DrawLine(track, pad, y, pad + w, y);
+            }
+            double t = Maximum == Minimum ? 0 : (double)(_value - Minimum) / (Maximum - Minimum);
+            int fx = pad + (int)Math.Round(t * w);
+            using (Pen fill = new Pen(Ui.Cyan, 4f))
+            {
+                fill.StartCap = LineCap.Round;
+                fill.EndCap = LineCap.Round;
+                g.DrawLine(fill, pad, y, fx, y);
+            }
+            using (Brush kb = new SolidBrush(Color.White))
+            using (Pen kp = new Pen(Ui.Cyan, 2f))
+            {
+                g.FillEllipse(kb, fx - 7, y - 7, 14, 14);
+                g.DrawEllipse(kp, fx - 7, y - 7, 14, 14);
+            }
+        }
+    }
+
+    public class FgSparkline : Control
+    {
+        private int[] _samples = new int[0];
+        public Color LineColor = Ui.Cyan;
+
+        public FgSparkline()
+        {
+            this.DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            this.BackColor = Color.Transparent;
+        }
+
+        public void SetSamples(int[] samples)
+        {
+            _samples = samples ?? new int[0];
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            if (_samples == null || _samples.Length < 2) return;
+            int max = 60;
+            for (int i = 0; i < _samples.Length; i++)
+                if (_samples[i] > max) max = _samples[i];
+            PointF[] pts = new PointF[_samples.Length];
+            for (int i = 0; i < _samples.Length; i++)
+            {
+                float x = (float)i * (this.Width - 2) / (_samples.Length - 1);
+                float y = this.Height - 3 - ((float)_samples[i] / max) * (this.Height - 8);
+                pts[i] = new PointF(x + 1, y);
+            }
+            using (GraphicsPath fill = new GraphicsPath())
+            {
+                fill.AddLines(pts);
+                fill.AddLine(pts[pts.Length - 1].X, this.Height, pts[0].X, this.Height);
+                fill.CloseFigure();
+                using (Brush b = new SolidBrush(Color.FromArgb(40, LineColor)))
+                    g.FillPath(b, fill);
+            }
+            using (Pen p = new Pen(LineColor, 2f))
+                g.DrawLines(p, pts);
+        }
+    }
+
+    public class FgMeter : Control
+    {
+        public int Percent = 0;
+        public Color Fill = Ui.Cyan;
+
+        public FgMeter()
+        {
+            this.DoubleBuffered = true;
+            this.Height = 10;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            using (GraphicsPath path = Ui.RoundRect(r, this.Height / 2))
+            using (Brush b = new SolidBrush(Color.FromArgb(42, 52, 72)))
+                g.FillPath(b, path);
+            int w = (int)Math.Round((this.Width - 1) * (Ui.Clamp(Percent, 0, 100) / 100.0));
+            if (w > 4)
+            {
+                Rectangle fr = new Rectangle(0, 0, w, this.Height - 1);
+                using (GraphicsPath path = Ui.RoundRect(fr, this.Height / 2))
+                using (Brush b = new SolidBrush(Fill))
+                    g.FillPath(b, path);
+            }
+        }
+    }
+
+    public class FgPresetCard : Control
+    {
+        public string Title = "";
+        public string Subtitle = "";
+        public string Badge = "";
+        public bool Selected = false;
+        public event EventHandler Picked;
+        private bool _hover;
+
+        public FgPresetCard()
+        {
+            this.DoubleBuffered = true;
+            this.Cursor = Cursors.Hand;
+            this.Size = new Size(188, 112);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e)
+        {
+            if (Picked != null) Picked(this, EventArgs.Empty);
+            base.OnClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            Color border = Selected ? Ui.Cyan : (_hover ? Color.FromArgb(70, 90, 120) : Ui.Border);
+            using (GraphicsPath path = Ui.RoundRect(r, 12))
+            using (Brush b = new SolidBrush(Selected ? Color.FromArgb(22, 40, 56) : Ui.Card))
+            using (Pen p = new Pen(border, Selected ? 2f : 1f))
+            {
+                g.FillPath(b, path);
+                g.DrawPath(p, path);
+            }
+            if (Selected)
+            {
+                using (Brush glow = new SolidBrush(Color.FromArgb(28, Ui.Cyan)))
+                    g.FillEllipse(glow, this.Width - 46, -10, 56, 56);
+            }
+            using (Brush tb = new SolidBrush(Ui.Text))
+                g.DrawString(Title, Ui.F11B, tb, 14, 16);
+            using (Brush sb = new SolidBrush(Ui.Muted))
+                g.DrawString(Subtitle, Ui.F8, sb, 14, 42);
+            if (!string.IsNullOrEmpty(Badge))
+            {
+                SizeF sz = g.MeasureString(Badge, Ui.F8B);
+                Rectangle br = new Rectangle(14, this.Height - 34, (int)sz.Width + 14, 20);
+                using (GraphicsPath bp = Ui.RoundRect(br, 8))
+                using (Brush bb = new SolidBrush(Color.FromArgb(28, 48, 42)))
+                    g.FillPath(bb, bp);
+                using (Brush bt = new SolidBrush(Ui.Emerald))
+                    g.DrawString(Badge, Ui.F8B, bt, br.X + 7, br.Y + 2);
+            }
+        }
+    }
+
+    public class FgNavButton : Control
+    {
+        public string Caption = "";
+        public string IconKind = "home";
+        public bool Active = false;
+        public event EventHandler Activated;
+        private bool _hover;
+
+        public FgNavButton()
+        {
+            this.DoubleBuffered = true;
+            this.Cursor = Cursors.Hand;
+            this.Size = new Size(176, 44);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e)
+        {
+            if (Activated != null) Activated(this, EventArgs.Empty);
+            base.OnClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            Rectangle r = new Rectangle(6, 2, this.Width - 12, this.Height - 4);
+            if (Active || _hover)
+            {
+                using (GraphicsPath path = Ui.RoundRect(r, 10))
+                using (Brush b = new SolidBrush(Active ? Color.FromArgb(22, 40, 56) : Ui.Hover))
+                    g.FillPath(b, path);
+            }
+            if (Active)
+            {
+                using (Brush ab = new SolidBrush(Ui.Cyan))
+                    g.FillRectangle(ab, 6, 10, 3, this.Height - 20);
+            }
+            DrawIcon(g, 22, 12, Active ? Ui.Cyan : Ui.Muted);
+            using (Brush tb = new SolidBrush(Active ? Ui.Text : Ui.Muted))
+                g.DrawString(Caption, Active ? Ui.F9B : Ui.F9, tb, 50, 12);
+        }
+
+        private void DrawIcon(Graphics g, int x, int y, Color c)
+        {
+            using (Pen p = new Pen(c, 1.7f))
+            {
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
+                if (IconKind == "home")
+                {
+                    g.DrawLines(p, new Point[] { new Point(x, y + 10), new Point(x + 9, y + 2), new Point(x + 18, y + 10) });
+                    g.DrawRectangle(p, x + 3, y + 10, 12, 9);
+                }
+                else if (IconKind == "fn")
+                {
+                    g.DrawRectangle(p, x + 2, y + 3, 14, 16);
+                    g.DrawLine(p, x + 6, y + 8, x + 12, y + 8);
+                    g.DrawLine(p, x + 6, y + 12, x + 11, y + 12);
+                }
+                else if (IconKind == "mc")
+                {
+                    g.DrawRectangle(p, x + 2, y + 6, 14, 12);
+                    g.DrawLine(p, x + 2, y + 6, x + 9, y + 1);
+                    g.DrawLine(p, x + 16, y + 6, x + 9, y + 1);
+                    g.DrawLine(p, x + 16, y + 18, x + 16, y + 6);
+                }
+                else if (IconKind == "any")
+                {
+                    g.DrawEllipse(p, x + 1, y + 4, 16, 14);
+                    g.DrawLine(p, x + 6, y + 11, x + 12, y + 11);
+                    g.DrawLine(p, x + 9, y + 8, x + 9, y + 14);
+                }
+                else if (IconKind == "pc")
+                {
+                    g.DrawRectangle(p, x + 1, y + 3, 16, 11);
+                    g.DrawLine(p, x + 6, y + 16, x + 12, y + 16);
+                    g.DrawLine(p, x + 9, y + 14, x + 9, y + 16);
+                }
+                else
+                {
+                    g.DrawRectangle(p, x + 1, y + 4, 16, 12);
+                    g.DrawLine(p, x + 4, y + 8, x + 14, y + 8);
+                    g.FillEllipse(new SolidBrush(c), x + 13, y + 12, 3, 3);
+                }
+            }
+        }
+    }
+
+    public class FgWinButton : Control
+    {
+        public bool IsClose = false;
+        private bool _hover;
+
+        public FgWinButton()
+        {
+            this.DoubleBuffered = true;
+            this.Size = new Size(36, 28);
+            this.Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            if (_hover)
+            {
+                Color bg = IsClose ? Color.FromArgb(180, Ui.Coral) : Ui.Hover;
+                using (GraphicsPath path = Ui.RoundRect(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 8))
+                using (Brush b = new SolidBrush(bg))
+                    g.FillPath(b, path);
+            }
+            using (Pen p = new Pen(_hover && IsClose ? Color.White : Ui.Muted, 1.6f))
+            {
+                if (IsClose)
+                {
+                    g.DrawLine(p, 12, 9, 24, 19);
+                    g.DrawLine(p, 24, 9, 12, 19);
+                }
+                else
+                {
+                    g.DrawLine(p, 11, 14, 25, 14);
+                }
+            }
         }
     }
 
@@ -1352,6 +1994,9 @@ namespace FastGamesOverlay
         private string _detectedExePath = "";
         private string _lastBoostedProc = "";
         private int _tickCount = 0;
+        private readonly int[] _fpsHist = new int[60];
+        private int _fpsHistCount = 0;
+        private int _fpsHistIndex = 0;
 
         public HudForm()
         {
@@ -1361,11 +2006,10 @@ namespace FastGamesOverlay
             this.ShowInTaskbar = false;
             this.TopMost = true;
             this.StartPosition = FormStartPosition.Manual;
-            this.Location = new Point(14, 14);
-            this.Size = new Size(340, 38);
             this.BackColor = Color.Magenta;
             this.TransparencyKey = Color.Magenta;
             this.DoubleBuffered = true;
+            ApplyHudLayout();
 
             SetupTray();
 
@@ -1395,14 +2039,22 @@ namespace FastGamesOverlay
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            RegisterHotKey(this.Handle, HOTKEY_MENU, 0, VK_F8);
-            RegisterHotKey(this.Handle, HOTKEY_HUD, 0, VK_F9);
+            try
+            {
+                RegisterHotKey(this.Handle, HOTKEY_MENU, 0, VK_F8);
+                RegisterHotKey(this.Handle, HOTKEY_HUD, 0, VK_F9);
+            }
+            catch { }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            UnregisterHotKey(this.Handle, HOTKEY_MENU);
-            UnregisterHotKey(this.Handle, HOTKEY_HUD);
+            try
+            {
+                UnregisterHotKey(this.Handle, HOTKEY_MENU);
+                UnregisterHotKey(this.Handle, HOTKEY_HUD);
+            }
+            catch { }
             if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
             base.OnFormClosing(e);
         }
@@ -1429,11 +2081,14 @@ namespace FastGamesOverlay
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (Brush b = new SolidBrush(Color.FromArgb(0, 145, 255)))
-                    g.FillEllipse(b, 1, 1, 30, 30);
-                using (Font f = new Font("Segoe UI", 11, FontStyle.Bold))
-                using (Brush wb = new SolidBrush(Color.White))
-                    g.DrawString("FG", f, wb, 3, 6);
+                using (GraphicsPath path = Ui.RoundRect(new Rectangle(1, 1, 30, 30), 8))
+                using (Brush b = new SolidBrush(Ui.Bg))
+                    g.FillPath(b, path);
+                using (Pen p = new Pen(Ui.Cyan, 1.5f))
+                using (GraphicsPath path = Ui.RoundRect(new Rectangle(1, 1, 29, 29), 8))
+                    g.DrawPath(p, path);
+                using (Brush wb = new SolidBrush(Ui.Cyan))
+                    g.DrawString("FG", Ui.F8B, wb, 4, 8);
             }
             Icon icon = Icon.FromHandle(bmp.GetHicon());
 
@@ -1459,7 +2114,7 @@ namespace FastGamesOverlay
 
             _tray = new NotifyIcon();
             _tray.Icon = icon;
-            _tray.Text = "Fast Games Overlay v2.0 (F8 Menu | F9 FPS)";
+            _tray.Text = "Fast Games Overlay v2.1 (F8 Menu | F9 FPS)";
             _tray.ContextMenuStrip = cms;
             _tray.DoubleClick += delegate { ToggleMenu(); };
             _tray.Visible = true;
@@ -1470,10 +2125,12 @@ namespace FastGamesOverlay
             if (_menu == null || _menu.IsDisposed)
                 _menu = new MenuForm(this);
 
-            if (_menu.Visible)
+            if (_menu.Visible && _menu.WindowState != FormWindowState.Minimized)
                 _menu.Hide();
             else
             {
+                if (_menu.WindowState == FormWindowState.Minimized)
+                    _menu.WindowState = FormWindowState.Normal;
                 _menu.RefreshState(_gameRunning, _detectedGameType, _detectedProcName);
                 _menu.Show();
                 _menu.Activate();
@@ -1484,6 +2141,7 @@ namespace FastGamesOverlay
         private void OnFpsTick(object sender, EventArgs e)
         {
             _currentFps = DwmFpsMeter.SampleFps();
+            PushHistory(_currentFps);
             _tickCount++;
 
             if (_tickCount % 3 == 0)
@@ -1522,7 +2180,28 @@ namespace FastGamesOverlay
             }
 
             if (this.Visible) this.Invalidate();
+            if (_menu != null && !_menu.IsDisposed && _menu.Visible)
+                _menu.PulseLiveStats();
         }
+
+        private void PushHistory(int fps)
+        {
+            _fpsHist[_fpsHistIndex] = fps;
+            _fpsHistIndex = (_fpsHistIndex + 1) % _fpsHist.Length;
+            if (_fpsHistCount < _fpsHist.Length) _fpsHistCount++;
+        }
+
+        public int[] GetFpsHistory()
+        {
+            int[] copy = new int[_fpsHistCount];
+            int start = _fpsHistCount < _fpsHist.Length ? 0 : _fpsHistIndex;
+            for (int i = 0; i < _fpsHistCount; i++)
+                copy[i] = _fpsHist[(start + i) % _fpsHist.Length];
+            return copy;
+        }
+
+        public int GetCurrentFps() { return _currentFps; }
+        public bool IsGameRunning() { return _gameRunning; }
 
         private void OnTopmostTick(object sender, EventArgs e)
         {
@@ -1530,17 +2209,55 @@ namespace FastGamesOverlay
                 SetWindowPos(this.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
 
+        public void ApplyHudLayout()
+        {
+            bool detailed = Config.HudDetailed;
+            this.Size = detailed ? new Size(332, 62) : new Size(214, 46);
+            PlaceHud();
+            this.Invalidate();
+        }
+
+        public void PlaceHud()
+        {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            int m = 14;
+            string corner = Config.HudCorner ?? "TopLeft";
+            int x = wa.Left + m;
+            int y = wa.Top + m;
+            if (corner == "TopRight")
+            {
+                x = wa.Right - this.Width - m;
+                y = wa.Top + m;
+            }
+            else if (corner == "BottomLeft")
+            {
+                x = wa.Left + m;
+                y = wa.Bottom - this.Height - m;
+            }
+            else if (corner == "BottomRight")
+            {
+                x = wa.Right - this.Width - m;
+                y = wa.Bottom - this.Height - m;
+            }
+            this.Location = new Point(x, y);
+        }
+
         public void UpdateHudVisibility()
         {
             bool shouldShow = Config.HudVisible && (!Config.OnlyShowWhenGameRunning || _gameRunning);
             if (shouldShow && !this.Visible)
             {
+                PlaceHud();
                 this.Show();
                 SetWindowPos(this.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             else if (!shouldShow && this.Visible)
             {
                 this.Hide();
+            }
+            else if (shouldShow)
+            {
+                PlaceHud();
             }
         }
 
@@ -1551,495 +2268,1025 @@ namespace FastGamesOverlay
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            Ui.Prep(g);
 
-            string gameLabel = _gameRunning && !string.IsNullOrEmpty(_detectedGameType)
-                ? (_detectedGameType == "Generico" ? _detectedProcName : _detectedGameType)
-                : Config.ActiveGame;
-            if (gameLabel.Length > 14) gameLabel = gameLabel.Substring(0, 14);
+            int opacity = Ui.Clamp(Config.HudOpacity, 40, 100);
+            int alpha = 90 + (opacity * 150 / 100);
+            if (alpha > 245) alpha = 245;
 
-            string profileLabel = Config.GetActiveProfileName();
-            string fpsText = _currentFps + " FPS";
-
-            Color fpsColor = _currentFps >= 55
-                ? Color.FromArgb(65, 235, 130)
-                : (_currentFps >= 30 ? Color.FromArgb(255, 200, 60) : Color.FromArgb(255, 85, 85));
-
+            Color fpsColor = Ui.FpsColor(_currentFps);
             Rectangle rect = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
-            using (GraphicsPath path = RoundedRect(rect, 8))
+            using (GraphicsPath path = Ui.RoundRect(rect, 14))
             {
-                using (Brush bg = new SolidBrush(Color.FromArgb(215, 16, 20, 28)))
+                using (Brush bg = new SolidBrush(Color.FromArgb(alpha, 11, 14, 20)))
                     g.FillPath(bg, path);
-                using (Pen border = new Pen(Color.FromArgb(180, 0, 150, 255), 1.5f))
+                using (Pen border = new Pen(Color.FromArgb(180, 35, 46, 69), 1.2f))
                     g.DrawPath(border, path);
             }
 
-            using (Font fBrand = new Font("Segoe UI", 9.5f, FontStyle.Bold))
-            using (Font fFps = new Font("Segoe UI", 10.5f, FontStyle.Bold))
-            using (Font fSub = new Font("Segoe UI", 8.5f, FontStyle.Regular))
-            using (Brush bAccent = new SolidBrush(Color.FromArgb(0, 175, 255)))
-            using (Brush bFps = new SolidBrush(fpsColor))
-            using (Brush bText = new SolidBrush(Color.FromArgb(220, 230, 240)))
-            using (Brush bSep = new SolidBrush(Color.FromArgb(95, 110, 130)))
-            {
-                g.DrawString("FG", fBrand, bAccent, 10, 9);
-                g.DrawString("|", fSub, bSep, 34, 10);
-                g.DrawString(fpsText, fFps, bFps, 44, 8);
-                g.DrawString("|", fSub, bSep, 108, 10);
-                g.DrawString(gameLabel + " • " + profileLabel, fSub, bText, 118, 10);
-            }
-        }
+            using (Brush accent = new SolidBrush(fpsColor))
+                g.FillRectangle(accent, 8, 10, 4, this.Height - 20);
 
-        private GraphicsPath RoundedRect(Rectangle bounds, int radius)
-        {
-            int d = radius * 2;
-            GraphicsPath path = new GraphicsPath();
-            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
-            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
-            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
-            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
+            using (Brush bFps = new SolidBrush(fpsColor))
+            using (Brush bText = new SolidBrush(Color.FromArgb(230, 236, 242, 250)))
+            using (Brush bMuted = new SolidBrush(Ui.Muted))
+            using (Brush bMark = new SolidBrush(Ui.Cyan))
+            {
+                g.DrawString("FG", Ui.F8B, bMark, 18, Config.HudDetailed ? 8 : 6);
+                string fpsText = _currentFps.ToString(CultureInfo.InvariantCulture);
+                g.DrawString(fpsText, Config.HudDetailed ? Ui.F22B : Ui.F13B, bFps, 42, Config.HudDetailed ? 4 : 8);
+                SizeF fpsSz = g.MeasureString(fpsText, Config.HudDetailed ? Ui.F22B : Ui.F13B);
+                g.DrawString("FPS", Ui.F8B, bMuted, 44 + fpsSz.Width, Config.HudDetailed ? 16 : 14);
+
+                if (Config.HudDetailed)
+                {
+                    double ms = _currentFps > 0 ? 1000.0 / _currentFps : 0;
+                    int ram = PcOptimizer.GetRamLoadPercent();
+                    string meta = string.Format(CultureInfo.InvariantCulture, "{0:0.0} ms  •  RAM {1}%", ms, ram);
+                    g.DrawString(meta, Ui.F8, bText, 18, 40);
+
+                    int[] hist = GetFpsHistory();
+                    if (hist.Length >= 2)
+                    {
+                        int sx = this.Width - 118;
+                        int sy = 14;
+                        int sw = 104;
+                        int sh = 34;
+                        int max = 60;
+                        for (int i = 0; i < hist.Length; i++) if (hist[i] > max) max = hist[i];
+                        PointF[] pts = new PointF[hist.Length];
+                        for (int i = 0; i < hist.Length; i++)
+                        {
+                            float x = sx + (float)i * sw / (hist.Length - 1);
+                            float y = sy + sh - ((float)hist[i] / max) * sh;
+                            pts[i] = new PointF(x, y);
+                        }
+                        using (Pen sp = new Pen(fpsColor, 1.6f))
+                            g.DrawLines(sp, pts);
+                    }
+                }
+            }
         }
     }
 
     // ==================== MENU FORM (F8) ====================
     public class MenuForm : Form
     {
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+        private const int WM_NCLBUTTONDOWN = 0xA1;
+        private const int HTCAPTION = 0x2;
+
         private HudForm _hud;
-        private TabControl _tabs;
+        private Panel _title;
+        private Panel _sidebar;
+        private Panel _content;
+        private Panel _statusBar;
         private Label _lblStatus;
-        private Label _lblDetected;
-        private CheckBox _chkHudVisible;
-        private CheckBox _chkOnlyInGame;
+        private Label _lblLive;
+        private Timer _toastTimer;
+        private Timer _dashTimer;
+        private FgNavButton[] _nav;
+        private Panel[] _pages;
+        private bool _gameRunning;
+        private string _gameType = "";
+        private string _procName = "";
 
-        // Fortnite controls
-        private ComboBox _cbFnRes, _cbFnRender, _cbFnFps, _cbFnView, _cbFnTex, _cbFnShad, _cbFnEff;
-        private TrackBar _tbFn3D;
+        private Label _lblFpsBig;
+        private Label _lblFpsHint;
+        private FgSparkline _spark;
+        private FgMeter _ramMeter;
+        private Label _lblRam;
+        private Label _lblGamePill;
+        private FgButton _btnTurbo;
+        private FgPresetCard[] _dashPresets;
+
+        private FgPresetCard[] _fnCards;
+        private ComboBox _cbFnRes, _cbFnRender, _cbFnFps, _cbFnView, _cbFnTex, _cbFnShad, _cbFnEff, _cbFnAa, _cbFnPost, _cbFnFol, _cbFnMesh;
+        private FgSlider _slFn3D;
         private Label _lblFn3DVal;
+        private Panel _fnCustom;
 
-        // Minecraft controls
+        private FgPresetCard[] _mcCards;
         private NumericUpDown _numMcRender, _numMcSim;
         private ComboBox _cbMcGraphics, _cbMcClouds, _cbMcParticles, _cbMcMaxFps;
-        private CheckBox _chkMcSmooth, _chkMcVsync;
+        private FgToggle _tgMcSmooth, _tgMcVsync;
+        private Panel _mcCustom;
 
-        // Generic controls
         private ComboBox _cbGenProc, _cbGenPrio, _cbGenPower;
-        private CheckBox _chkGenTrim, _chkGenGpu;
+        private FgToggle _tgGenTrim, _tgGenGpu;
+        private Label _lblGenDetect;
+        private FgPresetCard[] _genCards;
 
-        // PC Optimizer controls
-        private CheckBox _chkOptPower, _chkOptGameMode, _chkOptDvr, _chkOptTransp, _chkOptBg, _chkOptGpu, _chkOptPrio, _chkOptTemp, _chkOptRam, _chkOptAutoBooster;
-        private TextBox _txtOptLog;
+        private FgToggle _tgOptPower, _tgOptGameMode, _tgOptDvr, _tgOptTransp, _tgOptBg, _tgOptGpu, _tgOptPrio, _tgOptTemp, _tgOptRam, _tgOptAuto;
+        private Label _lblOptLog;
+
+        private FgToggle _tgHudVisible, _tgOnlyInGame, _tgHudDetailed;
+        private ComboBox _cbHudCorner;
+        private FgSlider _slHudOpacity;
+        private Label _lblHudOpacity;
 
         private bool _suppress = false;
 
         public MenuForm(HudForm hud)
         {
             _hud = hud;
-            this.Text = "Fast Games Overlay v2.0 — Multi-Jogo & Otimizador de PC";
-            this.Size = new Size(640, 560);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
+            this.Text = "Fast Games Overlay v2.1";
+            this.FormBorderStyle = FormBorderStyle.None;
             this.StartPosition = FormStartPosition.CenterScreen;
             this.TopMost = true;
-            this.BackColor = Color.FromArgb(18, 22, 30);
-            this.ForeColor = Color.White;
-            this.Font = new Font("Segoe UI", 9f);
+            this.ShowInTaskbar = true;
+            this.BackColor = Ui.Bg;
+            this.ForeColor = Ui.Text;
+            this.Font = Ui.F9;
+            this.DoubleBuffered = true;
+            this.AutoScaleMode = AutoScaleMode.None;
+            this.ClientSize = new Size(1040, 720);
+            this.MinimumSize = new Size(1040, 720);
+            this.MaximumSize = new Size(1040, 720);
 
             BuildUI();
             LoadFromConfig();
+            ShowPage(0);
+
+            _toastTimer = new Timer();
+            _toastTimer.Interval = 4200;
+            _toastTimer.Tick += delegate { _toastTimer.Stop(); };
+
+            _dashTimer = new Timer();
+            _dashTimer.Interval = 500;
+            _dashTimer.Tick += delegate { PulseLiveStats(); };
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (_dashTimer == null) return;
+            if (this.Visible) { _dashTimer.Start(); PulseLiveStats(); }
+            else _dashTimer.Stop();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            using (Pen p = new Pen(Ui.Border, 1f))
+                g.DrawRectangle(p, 0, 0, this.Width - 1, this.Height - 1);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyRoundRegion();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            ApplyRoundRegion();
+        }
+
+        private void ApplyRoundRegion()
+        {
+            using (GraphicsPath path = Ui.RoundRect(new Rectangle(0, 0, this.Width, this.Height), 14))
+                this.Region = new Region(path);
         }
 
         private void BuildUI()
         {
-            // Header
-            Panel header = new Panel();
-            header.Dock = DockStyle.Top;
-            header.Height = 56;
-            header.BackColor = Color.FromArgb(12, 16, 24);
-            this.Controls.Add(header);
+            _title = new Panel();
+            _title.Dock = DockStyle.Top;
+            _title.Height = 54;
+            _title.BackColor = Ui.Surface;
+            _title.MouseDown += DragWindow;
+            this.Controls.Add(_title);
 
-            Label lblTitle = new Label();
-            lblTitle.Text = "FAST GAMES OVERLAY v2.0";
-            lblTitle.Font = new Font("Segoe UI", 12.5f, FontStyle.Bold);
-            lblTitle.ForeColor = Color.FromArgb(0, 175, 255);
-            lblTitle.Location = new Point(14, 8);
-            lblTitle.AutoSize = true;
-            header.Controls.Add(lblTitle);
+            _title.Paint += PaintTitle;
+            FgWinButton btnMin = new FgWinButton();
+            btnMin.Location = new Point(this.ClientSize.Width - 84, 13);
+            btnMin.Click += delegate { this.WindowState = FormWindowState.Minimized; };
+            _title.Controls.Add(btnMin);
 
-            _lblDetected = new Label();
-            _lblDetected.Text = "Jogo detectado: Nenhum (HUD sempre pronto | F8 Menu | F9 FPS)";
-            _lblDetected.Font = new Font("Segoe UI", 8.5f);
-            _lblDetected.ForeColor = Color.FromArgb(170, 190, 210);
-            _lblDetected.Location = new Point(15, 32);
-            _lblDetected.AutoSize = true;
-            header.Controls.Add(_lblDetected);
+            FgWinButton btnClose = new FgWinButton();
+            btnClose.IsClose = true;
+            btnClose.Location = new Point(this.ClientSize.Width - 44, 13);
+            btnClose.Click += delegate { this.Hide(); };
+            _title.Controls.Add(btnClose);
 
-            // Tabs
-            _tabs = new TabControl();
-            _tabs.Location = new Point(12, 64);
-            _tabs.Size = new Size(600, 390);
-            this.Controls.Add(_tabs);
+            _sidebar = new Panel();
+            _sidebar.Location = new Point(0, 54);
+            _sidebar.Size = new Size(196, 630);
+            _sidebar.BackColor = Ui.Surface;
+            this.Controls.Add(_sidebar);
 
-            TabPage tabFn = CreateTab("Fortnite");
-            TabPage tabMc = CreateTab("Minecraft / TLauncher");
-            TabPage tabGen = CreateTab("Qualquer Jogo");
-            TabPage tabPc = CreateTab("Otimizar PC");
+            string[] caps = new string[] { "Início", "Fortnite", "Minecraft", "Qualquer Jogo", "Otimizar PC", "HUD e Atalhos" };
+            string[] icons = new string[] { "home", "fn", "mc", "any", "pc", "hud" };
+            _nav = new FgNavButton[caps.Length];
+            for (int i = 0; i < caps.Length; i++)
+            {
+                FgNavButton nb = new FgNavButton();
+                nb.Caption = caps[i];
+                nb.IconKind = icons[i];
+                nb.Location = new Point(10, 16 + i * 50);
+                int idx = i;
+                nb.Activated += delegate { ShowPage(idx); };
+                _sidebar.Controls.Add(nb);
+                _nav[i] = nb;
+            }
 
-            BuildFortniteTab(tabFn);
-            BuildMinecraftTab(tabMc);
-            BuildGenericTab(tabGen);
-            BuildPcOptimizerTab(tabPc);
+            Label hint = Ui.MakeLabel("F8 Menu   •   F9 FPS", 22, 590, Ui.F8, Ui.Dim);
+            _sidebar.Controls.Add(hint);
 
-            _tabs.TabPages.Add(tabFn);
-            _tabs.TabPages.Add(tabMc);
-            _tabs.TabPages.Add(tabGen);
-            _tabs.TabPages.Add(tabPc);
+            _content = new Panel();
+            _content.Location = new Point(196, 54);
+            _content.Size = new Size(844, 630);
+            _content.BackColor = Ui.Bg;
+            this.Controls.Add(_content);
 
-            _tabs.SelectedIndexChanged += delegate {
-                if (_suppress) return;
-                if (_tabs.SelectedIndex == 0) _hud.Config.ActiveGame = "Fortnite";
-                else if (_tabs.SelectedIndex == 1) _hud.Config.ActiveGame = "Minecraft";
-                else if (_tabs.SelectedIndex == 2) _hud.Config.ActiveGame = "Generico";
-                ConfigStore.Save(_hud.Config);
-                _hud.Invalidate();
-            };
+            _pages = new Panel[6];
+            for (int i = 0; i < 6; i++)
+            {
+                Panel p = new Panel();
+                p.Dock = DockStyle.Fill;
+                p.BackColor = Ui.Bg;
+                p.Visible = false;
+                _content.Controls.Add(p);
+                _pages[i] = p;
+            }
 
-            // Bottom HUD controls + status
-            _chkHudVisible = new CheckBox();
-            _chkHudVisible.Text = "Mostrar HUD de FPS (F9)";
-            _chkHudVisible.Location = new Point(14, 462);
-            _chkHudVisible.AutoSize = true;
-            _chkHudVisible.CheckedChanged += delegate {
-                if (_suppress) return;
-                _hud.Config.HudVisible = _chkHudVisible.Checked;
-                ConfigStore.Save(_hud.Config);
-                _hud.UpdateHudVisibility();
-            };
-            this.Controls.Add(_chkHudVisible);
+            BuildDashboard(_pages[0]);
+            BuildFortnite(_pages[1]);
+            BuildMinecraft(_pages[2]);
+            BuildGeneric(_pages[3]);
+            BuildOptimizer(_pages[4]);
+            BuildHudPage(_pages[5]);
 
-            _chkOnlyInGame = new CheckBox();
-            _chkOnlyInGame.Text = "Mostrar só com jogo aberto";
-            _chkOnlyInGame.Location = new Point(210, 462);
-            _chkOnlyInGame.AutoSize = true;
-            _chkOnlyInGame.CheckedChanged += delegate {
-                if (_suppress) return;
-                _hud.Config.OnlyShowWhenGameRunning = _chkOnlyInGame.Checked;
-                ConfigStore.Save(_hud.Config);
-                _hud.UpdateHudVisibility();
-            };
-            this.Controls.Add(_chkOnlyInGame);
+            _statusBar = new Panel();
+            _statusBar.Dock = DockStyle.Bottom;
+            _statusBar.Height = 36;
+            _statusBar.BackColor = Ui.Surface;
+            this.Controls.Add(_statusBar);
 
-            Button btnCloseMenu = MakeBtn("Fechar Menu (F8)", 475, 458, 136, 28, Color.FromArgb(55, 65, 82));
-            btnCloseMenu.Click += delegate { this.Hide(); };
-            this.Controls.Add(btnCloseMenu);
+            _lblStatus = Ui.MakeLabel("Pronto. HUD externo via DWM, sem injeção no jogo.", 16, 9, Ui.F8, Ui.Emerald);
+            _statusBar.Controls.Add(_lblStatus);
 
-            _lblStatus = new Label();
-            _lblStatus.Text = "Pronto. Dica: o HUD usa DWM (até a taxa do monitor, 60 Hz); no Minecraft use F3 para ver 200+ FPS internos.";
-            _lblStatus.Location = new Point(14, 494);
-            _lblStatus.Size = new Size(598, 22);
-            _lblStatus.ForeColor = Color.FromArgb(120, 220, 160);
-            this.Controls.Add(_lblStatus);
+            _lblLive = Ui.MakeLabel("", 620, 9, Ui.F8, Ui.Muted);
+            _statusBar.Controls.Add(_lblLive);
         }
 
-        private TabPage CreateTab(string title)
+        private void PaintTitle(object sender, PaintEventArgs e)
         {
-            TabPage tp = new TabPage(title);
-            tp.BackColor = Color.FromArgb(24, 29, 39);
-            tp.ForeColor = Color.White;
-            return tp;
+            Graphics g = e.Graphics;
+            Ui.Prep(g);
+            using (GraphicsPath badge = Ui.RoundRect(new Rectangle(16, 12, 32, 30), 8))
+            using (Brush bb = new SolidBrush(Color.FromArgb(16, 28, 40)))
+            using (Pen bp = new Pen(Ui.Cyan, 1.4f))
+            {
+                g.FillPath(bb, badge);
+                g.DrawPath(bp, badge);
+            }
+            using (Brush fb = new SolidBrush(Ui.Cyan))
+                g.DrawString("FG", Ui.F9B, fb, 21, 18);
+
+            using (Brush tb = new SolidBrush(Ui.Text))
+                g.DrawString("FAST GAMES OVERLAY", Ui.F11B, tb, 58, 16);
+
+            Rectangle pill = new Rectangle(268, 16, 46, 20);
+            using (GraphicsPath pp = Ui.RoundRect(pill, 8))
+            using (Brush pb = new SolidBrush(Color.FromArgb(20, 48, 58)))
+                g.FillPath(pb, pp);
+            using (Brush pt = new SolidBrush(Ui.Cyan))
+                g.DrawString("v2.1", Ui.F8B, pt, 276, 18);
+
+            Color dot = _gameRunning ? Ui.Emerald : Ui.Amber;
+            using (Brush db = new SolidBrush(dot))
+                g.FillEllipse(db, 328, 22, 8, 8);
+            string live = _gameRunning
+                ? ("Ao vivo  •  " + (string.IsNullOrEmpty(_procName) ? _gameType : _procName))
+                : "Aguardando jogo";
+            using (Brush lb = new SolidBrush(Ui.Muted))
+                g.DrawString(live, Ui.F8, lb, 342, 18);
+
+            using (Pen line = new Pen(Ui.Border, 1f))
+                g.DrawLine(line, 0, _title.Height - 1, _title.Width, _title.Height - 1);
         }
 
-        private void BuildFortniteTab(TabPage tp)
+        private void DragWindow(object sender, MouseEventArgs e)
         {
-            AddLbl(tp, "Perfis rápidos (sempre 1920x1080 e >60 FPS):", 14, 12);
-            Button bPerf = MakeBtn("Desempenho (>60 FPS)", 14, 34, 150, 30, Color.FromArgb(0, 135, 230));
-            Button bMed = MakeBtn("Médio (120 FPS)", 172, 34, 125, 30, Color.FromArgb(45, 58, 78));
-            Button bHigh = MakeBtn("Alto (120 FPS)", 305, 34, 120, 30, Color.FromArgb(45, 58, 78));
-            Button bCust = MakeBtn("Personalizado", 433, 34, 135, 30, Color.FromArgb(45, 58, 78));
+            if (e.Button == MouseButtons.Left)
+            {
+                ReleaseCapture();
+                SendMessage(this.Handle, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            }
+        }
 
-            bPerf.Click += delegate { _hud.Config.ApplyFortnitePreset("Desempenho"); LoadFromConfig(); };
-            bMed.Click += delegate { _hud.Config.ApplyFortnitePreset("Médio"); LoadFromConfig(); };
-            bHigh.Click += delegate { _hud.Config.ApplyFortnitePreset("Alto"); LoadFromConfig(); };
-            bCust.Click += delegate { _hud.Config.FnProfile = "Personalizado"; SetStatus("Modo Personalizado do Fortnite selecionado."); };
-            tp.Controls.AddRange(new Control[] { bPerf, bMed, bHigh, bCust });
+        private void ShowPage(int index)
+        {
+            for (int i = 0; i < _pages.Length; i++)
+            {
+                _pages[i].Visible = i == index;
+                _nav[i].Active = i == index;
+                _nav[i].Invalidate();
+            }
+            if (!_suppress)
+            {
+                if (index == 1) _hud.Config.ActiveGame = "Fortnite";
+                else if (index == 2) _hud.Config.ActiveGame = "Minecraft";
+                else if (index == 3) _hud.Config.ActiveGame = "Generico";
+                if (index >= 1 && index <= 3)
+                {
+                    ConfigStore.Save(_hud.Config);
+                    _hud.Invalidate();
+                }
+            }
+            if (index == 3) RefreshProcessList();
+            PulseLiveStats();
+        }
 
-            AddLbl(tp, "Resolução:", 14, 80);
-            _cbFnRes = AddCombo(tp, 140, 77, 140, new string[] { "1920x1080", "1600x900", "1280x720" });
+        private void BuildDashboard(Panel page)
+        {
+            FgCard fpsCard = new FgCard();
+            fpsCard.Location = new Point(20, 18);
+            fpsCard.Size = new Size(500, 168);
+            page.Controls.Add(fpsCard);
 
-            AddLbl(tp, "Renderização:", 300, 80);
-            _cbFnRender = AddCombo(tp, 410, 77, 158, new string[] { "Desempenho", "DX11", "DX12" });
+            Label cap = Ui.MakeLabel("FPS AO VIVO", 18, 14, Ui.F8B, Ui.Muted);
+            fpsCard.Controls.Add(cap);
+            _lblFpsBig = Ui.MakeLabel("60", 18, 36, Ui.F28B, Ui.Emerald);
+            fpsCard.Controls.Add(_lblFpsBig);
+            _lblFpsHint = Ui.MakeLabel("DWM  •  até a taxa do monitor", 18, 86, Ui.F8, Ui.Muted);
+            fpsCard.Controls.Add(_lblFpsHint);
+            _spark = new FgSparkline();
+            _spark.Location = new Point(160, 40);
+            _spark.Size = new Size(318, 100);
+            fpsCard.Controls.Add(_spark);
 
-            AddLbl(tp, "Resolução 3D:", 14, 118);
-            _tbFn3D = new TrackBar();
-            _tbFn3D.Minimum = 50; _tbFn3D.Maximum = 100; _tbFn3D.TickFrequency = 5;
-            _tbFn3D.Location = new Point(136, 112); _tbFn3D.Size = new Size(210, 34);
-            _tbFn3D.ValueChanged += delegate { _lblFn3DVal.Text = _tbFn3D.Value + "%"; };
-            tp.Controls.Add(_tbFn3D);
-            _lblFn3DVal = AddLbl(tp, "65%", 352, 118);
+            FgCard ramCard = new FgCard();
+            ramCard.Location = new Point(536, 18);
+            ramCard.Size = new Size(288, 168);
+            page.Controls.Add(ramCard);
+            ramCard.Controls.Add(Ui.MakeLabel("MEMÓRIA", 18, 14, Ui.F8B, Ui.Muted));
+            _lblRam = Ui.MakeLabel("RAM 0%", 18, 40, Ui.F13B, Ui.Text);
+            ramCard.Controls.Add(_lblRam);
+            _ramMeter = new FgMeter();
+            _ramMeter.Location = new Point(18, 82);
+            _ramMeter.Size = new Size(252, 12);
+            ramCard.Controls.Add(_ramMeter);
+            _lblGamePill = Ui.MakeLabel("Nenhum jogo detectado", 18, 112, Ui.F9, Ui.Muted);
+            ramCard.Controls.Add(_lblGamePill);
 
-            AddLbl(tp, "Limite de FPS:", 400, 118);
-            _cbFnFps = AddCombo(tp, 490, 115, 78, new string[] { "Ilimitado", "144", "120", "60", "30" });
+            _btnTurbo = new FgButton();
+            _btnTurbo.Caption = "TURBO BOOST";
+            _btnTurbo.Fill = Ui.Cyan;
+            _btnTurbo.Fill2 = Ui.Emerald;
+            _btnTurbo.TextColor = Color.FromArgb(6, 14, 18);
+            _btnTurbo.Radius = 14;
+            _btnTurbo.Location = new Point(20, 204);
+            _btnTurbo.Size = new Size(804, 62);
+            _btnTurbo.Font = Ui.F13B;
+            _btnTurbo.Click += delegate { DoTurboBoost(); };
+            page.Controls.Add(_btnTurbo);
+
+            page.Controls.Add(Ui.MakeLabel("Presets rápidos do jogo ativo", 22, 284, Ui.F8B, Ui.Muted));
+            _dashPresets = new FgPresetCard[4];
+            string[] titles = new string[] { "Desempenho", "Médio", "Alto", "Personalizado" };
+            string[] subs = new string[] { "Máximo FPS", "Equilíbrio", "Visual alto", "Ajuste fino" };
+            string[] badges = new string[] { "1080p • 60+ FPS", "1080p • 60+ FPS", "1080p • 60+ FPS", "Manual" };
+            for (int i = 0; i < 4; i++)
+            {
+                FgPresetCard card = new FgPresetCard();
+                card.Title = titles[i];
+                card.Subtitle = subs[i];
+                card.Badge = badges[i];
+                card.Location = new Point(20 + i * 204, 310);
+                card.Size = new Size(192, 112);
+                int idx = i;
+                card.Picked += delegate { ApplyDashPreset(idx); };
+                page.Controls.Add(card);
+                _dashPresets[i] = card;
+            }
+
+            FgButton bFn = MakeGhost("Aplicar Fortnite", 20, 444, 190, 40);
+            bFn.Click += delegate { ShowPage(1); ApplyFortniteNow(); };
+            page.Controls.Add(bFn);
+            FgButton bMc = MakeGhost("Aplicar Minecraft", 222, 444, 190, 40);
+            bMc.Click += delegate { ShowPage(2); ApplyMinecraftNow(); };
+            page.Controls.Add(bMc);
+            FgButton bPc = MakeGhost("Otimizar PC", 424, 444, 190, 40);
+            bPc.Click += delegate { ShowPage(4); OptimizePcNow(); };
+            page.Controls.Add(bPc);
+            FgButton bHud = MakeGhost("Configurar HUD", 626, 444, 198, 40);
+            bHud.Click += delegate { ShowPage(5); };
+            page.Controls.Add(bHud);
+
+            page.Controls.Add(Ui.MakeLabel("O HUD mede a composição do Windows. No Minecraft, use F3 para ver o FPS interno do jogo.", 22, 504, Ui.F8, Ui.Dim));
+            page.Controls.Add(Ui.MakeLabel("Nada é injetado no processo: seguro para anti-cheat e leve em PCs fracos.", 22, 526, Ui.F8, Ui.Dim));
+        }
+
+        private void BuildFortnite(Panel page)
+        {
+            page.Controls.Add(Ui.MakeLabel("Perfis Fortnite  •  sempre 1920x1080", 22, 16, Ui.F13B, Ui.Text));
+            page.Controls.Add(Ui.MakeLabel("Escolha um cartão e aplique no GameUserSettings.ini. O jogo precisa ser reaberto.", 22, 44, Ui.F8, Ui.Muted));
+
+            _fnCards = MakePresetRow(page, 20, 74,
+                new string[] { "Desempenho", "Médio", "Alto", "Personalizado" },
+                new string[] { "Modo Performance", "DX11 equilibrado", "DX12 visual", "Ajuste fino" },
+                new string[] { "1080p • 60+ FPS", "1080p • 120 FPS", "1080p • 120 FPS", "Manual" },
+                true);
+
+            _fnCustom = new Panel();
+            _fnCustom.Location = new Point(20, 200);
+            _fnCustom.Size = new Size(804, 300);
+            _fnCustom.BackColor = Ui.Bg;
+            page.Controls.Add(_fnCustom);
+
+            _fnCustom.Controls.Add(Ui.MakeLabel("Resolução", 0, 8, Ui.F8, Ui.Muted));
+            _cbFnRes = AddCombo(_fnCustom, 0, 28, 150, new string[] { "1920x1080", "1600x900", "1280x720" });
+            _fnCustom.Controls.Add(Ui.MakeLabel("Renderização", 170, 8, Ui.F8, Ui.Muted));
+            _cbFnRender = AddCombo(_fnCustom, 170, 28, 150, new string[] { "Desempenho", "DX11", "DX12" });
+            _fnCustom.Controls.Add(Ui.MakeLabel("Limite de FPS", 340, 8, Ui.F8, Ui.Muted));
+            _cbFnFps = AddCombo(_fnCustom, 340, 28, 140, new string[] { "Ilimitado", "144", "120", "60", "30" });
+            _fnCustom.Controls.Add(Ui.MakeLabel("Resolução 3D", 500, 8, Ui.F8, Ui.Muted));
+            _slFn3D = new FgSlider();
+            _slFn3D.Minimum = 50; _slFn3D.Maximum = 100;
+            _slFn3D.Location = new Point(500, 28);
+            _slFn3D.Size = new Size(230, 28);
+            _slFn3D.ValueChanged += delegate { _lblFn3DVal.Text = _slFn3D.Value + "%"; MarkFnCustom(); };
+            _fnCustom.Controls.Add(_slFn3D);
+            _lblFn3DVal = Ui.MakeLabel("65%", 740, 32, Ui.F9B, Ui.Cyan);
+            _fnCustom.Controls.Add(_lblFn3DVal);
 
             string[] qual = new string[] { "Baixo (0)", "Médio (1)", "Alto (2)", "Épico (3)" };
-            AddLbl(tp, "Distância Visão:", 14, 162); _cbFnView = AddCombo(tp, 140, 159, 140, qual);
-            AddLbl(tp, "Texturas:", 300, 162); _cbFnTex = AddCombo(tp, 410, 159, 158, qual);
-            AddLbl(tp, "Sombras:", 14, 198); _cbFnShad = AddCombo(tp, 140, 195, 140, qual);
-            AddLbl(tp, "Efeitos:", 300, 198); _cbFnEff = AddCombo(tp, 410, 195, 158, qual);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Distância de visão", 0, 72, Ui.F8, Ui.Muted));
+            _cbFnView = AddCombo(_fnCustom, 0, 92, 190, qual);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Texturas", 210, 72, Ui.F8, Ui.Muted));
+            _cbFnTex = AddCombo(_fnCustom, 210, 92, 190, qual);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Sombras", 420, 72, Ui.F8, Ui.Muted));
+            _cbFnShad = AddCombo(_fnCustom, 420, 92, 180, qual);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Efeitos", 620, 72, Ui.F8, Ui.Muted));
+            _cbFnEff = AddCombo(_fnCustom, 620, 92, 184, qual);
 
-            Button btnApplyFn = MakeBtn("Aplicar no Fortnite", 14, 255, 220, 36, Color.FromArgb(20, 165, 95));
-            btnApplyFn.Click += delegate {
-                ReadFortniteFromUI();
-                ConfigStore.Save(_hud.Config);
-                string res = ConfigStore.ApplyFortnite(_hud.Config);
-                SetStatus(res);
-                _hud.Invalidate();
-            };
-            tp.Controls.Add(btnApplyFn);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Anti-aliasing", 0, 132, Ui.F8, Ui.Muted));
+            _cbFnAa = AddCombo(_fnCustom, 0, 152, 190, qual);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Pós-processo", 210, 132, Ui.F8, Ui.Muted));
+            _cbFnPost = AddCombo(_fnCustom, 210, 152, 190, qual);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Folhagem", 420, 132, Ui.F8, Ui.Muted));
+            _cbFnFol = AddCombo(_fnCustom, 420, 152, 180, qual);
+            _fnCustom.Controls.Add(Ui.MakeLabel("Malha", 620, 132, Ui.F8, Ui.Muted));
+            _cbFnMesh = AddCombo(_fnCustom, 620, 152, 184, qual);
 
-            Button btnKillFn = MakeBtn("Fechar Fortnite", 248, 255, 150, 36, Color.FromArgb(185, 55, 55));
-            btnKillFn.Click += delegate {
+            HookFnCustom();
+
+            FgButton apply = new FgButton();
+            apply.Caption = "Aplicar no Fortnite";
+            apply.Fill = Ui.Emerald;
+            apply.Location = new Point(0, 210);
+            apply.Size = new Size(220, 42);
+            apply.Click += delegate { ApplyFortniteNow(); };
+            _fnCustom.Controls.Add(apply);
+
+            FgButton kill = new FgButton();
+            kill.Caption = "Fechar Fortnite";
+            kill.Fill = Ui.Coral;
+            kill.TextColor = Color.White;
+            kill.Location = new Point(236, 210);
+            kill.Size = new Size(180, 42);
+            kill.Click += delegate {
                 int killed = 0;
                 foreach (Process p in Process.GetProcessesByName("FortniteClient-Win64-Shipping"))
                 { try { p.Kill(); killed++; } catch { } }
                 SetStatus(killed > 0 ? "Fortnite encerrado. Abra novamente para aplicar os gráficos." : "Fortnite não está aberto.");
             };
-            tp.Controls.Add(btnKillFn);
+            _fnCustom.Controls.Add(kill);
 
-            AddLbl(tp, "Nota: 1920x1080 com Resolução 3D em 65% mantém o HUD nítido e passa de 60 FPS na Radeon 610M.", 14, 310);
+            _fnCustom.Controls.Add(Ui.MakeLabel("1920x1080 com Resolução 3D em 65% mantém o HUD nítido e passa de 60 FPS em PCs fracos.", 0, 266, Ui.F8, Ui.Dim));
         }
 
-        private void BuildMinecraftTab(TabPage tp)
+        private void BuildMinecraft(Panel page)
         {
-            AddLbl(tp, "Perfis rápidos (1920x1080, VSync OFF, foco em 200 FPS):", 14, 12);
-            Button bPerf = MakeBtn("Desempenho (200 FPS)", 14, 34, 160, 30, Color.FromArgb(0, 135, 230));
-            Button bMed = MakeBtn("Médio", 182, 34, 115, 30, Color.FromArgb(45, 58, 78));
-            Button bHigh = MakeBtn("Alto", 305, 34, 115, 30, Color.FromArgb(45, 58, 78));
-            Button bCust = MakeBtn("Personalizado", 428, 34, 140, 30, Color.FromArgb(45, 58, 78));
+            page.Controls.Add(Ui.MakeLabel("Minecraft / TLauncher  •  1920x1080 e foco em 200 FPS", 22, 16, Ui.F13B, Ui.Text));
+            page.Controls.Add(Ui.MakeLabel("Grava options.txt, OptiFine e, no cartão abaixo, RAM + JVM + GPU do TLauncher.", 22, 44, Ui.F8, Ui.Muted));
 
-            bPerf.Click += delegate { _hud.Config.ApplyMinecraftPreset("Desempenho"); LoadFromConfig(); };
-            bMed.Click += delegate { _hud.Config.ApplyMinecraftPreset("Médio"); LoadFromConfig(); };
-            bHigh.Click += delegate { _hud.Config.ApplyMinecraftPreset("Alto"); LoadFromConfig(); };
-            bCust.Click += delegate { _hud.Config.McProfile = "Personalizado"; SetStatus("Modo Personalizado do Minecraft selecionado."); };
-            tp.Controls.AddRange(new Control[] { bPerf, bMed, bHigh, bCust });
+            _mcCards = MakePresetRow(page, 20, 74,
+                new string[] { "Desempenho", "Médio", "Alto", "Personalizado" },
+                new string[] { "Foco em 200 FPS", "Visual médio", "Mundo detalhado", "Ajuste fino" },
+                new string[] { "200 FPS", "1080p • 60+ FPS", "1080p • 60+ FPS", "Manual" },
+                false);
 
-            AddLbl(tp, "Render Distance (Chunks):", 14, 82);
+            _mcCustom = new Panel();
+            _mcCustom.Location = new Point(20, 200);
+            _mcCustom.Size = new Size(804, 250);
+            _mcCustom.BackColor = Ui.Bg;
+            page.Controls.Add(_mcCustom);
+
+            _mcCustom.Controls.Add(Ui.MakeLabel("Render Distance", 0, 8, Ui.F8, Ui.Muted));
             _numMcRender = new NumericUpDown();
             _numMcRender.Minimum = 2; _numMcRender.Maximum = 24;
-            _numMcRender.Location = new Point(190, 79); _numMcRender.Size = new Size(80, 24);
-            tp.Controls.Add(_numMcRender);
+            _numMcRender.Location = new Point(0, 28); _numMcRender.Size = new Size(120, 26);
+            Ui.StyleNumeric(_numMcRender);
+            _numMcRender.ValueChanged += delegate { MarkMcCustom(); };
+            _mcCustom.Controls.Add(_numMcRender);
 
-            AddLbl(tp, "Simulation Distance:", 300, 82);
+            _mcCustom.Controls.Add(Ui.MakeLabel("Simulation Distance", 150, 8, Ui.F8, Ui.Muted));
             _numMcSim = new NumericUpDown();
             _numMcSim.Minimum = 5; _numMcSim.Maximum = 16;
-            _numMcSim.Location = new Point(445, 79); _numMcSim.Size = new Size(80, 24);
-            tp.Controls.Add(_numMcSim);
+            _numMcSim.Location = new Point(150, 28); _numMcSim.Size = new Size(120, 26);
+            Ui.StyleNumeric(_numMcSim);
+            _numMcSim.ValueChanged += delegate { MarkMcCustom(); };
+            _mcCustom.Controls.Add(_numMcSim);
 
-            AddLbl(tp, "Gráficos:", 14, 118);
-            _cbMcGraphics = AddCombo(tp, 140, 115, 140, new string[] { "Rápidos (0)", "Detalhados (1)" });
+            _mcCustom.Controls.Add(Ui.MakeLabel("Gráficos", 300, 8, Ui.F8, Ui.Muted));
+            _cbMcGraphics = AddCombo(_mcCustom, 300, 28, 150, new string[] { "Rápidos (0)", "Detalhados (1)" });
+            _mcCustom.Controls.Add(Ui.MakeLabel("Nuvens", 470, 8, Ui.F8, Ui.Muted));
+            _cbMcClouds = AddCombo(_mcCustom, 470, 28, 150, new string[] { "Desligadas", "Rápidas", "Detalhadas" });
+            _mcCustom.Controls.Add(Ui.MakeLabel("Partículas", 640, 8, Ui.F8, Ui.Muted));
+            _cbMcParticles = AddCombo(_mcCustom, 640, 28, 164, new string[] { "Todas", "Reduzidas", "Mínimas" });
 
-            AddLbl(tp, "Nuvens:", 300, 118);
-            _cbMcClouds = AddCombo(tp, 410, 115, 158, new string[] { "Desligadas", "Rápidas", "Detalhadas" });
+            _mcCustom.Controls.Add(Ui.MakeLabel("Limite de FPS", 0, 72, Ui.F8, Ui.Muted));
+            _cbMcMaxFps = AddCombo(_mcCustom, 0, 92, 160, new string[] { "Ilimitado (260)", "200", "144", "120", "60" });
 
-            AddLbl(tp, "Partículas:", 14, 154);
-            _cbMcParticles = AddCombo(tp, 140, 151, 140, new string[] { "Todas", "Reduzidas", "Mínimas" });
+            _mcCustom.Controls.Add(Ui.MakeLabel("Iluminação suave (AO)", 190, 90, Ui.F9, Ui.Text));
+            _tgMcSmooth = new FgToggle();
+            _tgMcSmooth.Location = new Point(360, 88);
+            _mcCustom.Controls.Add(_tgMcSmooth);
+            _mcCustom.Controls.Add(Ui.MakeLabel("VSync (desligue para 200 FPS)", 430, 90, Ui.F9, Ui.Text));
+            _tgMcVsync = new FgToggle();
+            _tgMcVsync.Location = new Point(680, 88);
+            _mcCustom.Controls.Add(_tgMcVsync);
+            _tgMcSmooth.CheckedChanged += delegate { MarkMcCustom(); };
+            _tgMcVsync.CheckedChanged += delegate { MarkMcCustom(); };
+            _cbMcGraphics.SelectedIndexChanged += delegate { MarkMcCustom(); };
+            _cbMcClouds.SelectedIndexChanged += delegate { MarkMcCustom(); };
+            _cbMcParticles.SelectedIndexChanged += delegate { MarkMcCustom(); };
+            _cbMcMaxFps.SelectedIndexChanged += delegate { MarkMcCustom(); };
 
-            AddLbl(tp, "Limite FPS:", 300, 154);
-            _cbMcMaxFps = AddCombo(tp, 410, 151, 158, new string[] { "Ilimitado (260)", "200", "144", "120", "60" });
+            FgButton apply = new FgButton();
+            apply.Caption = "Aplicar no Minecraft";
+            apply.Fill = Ui.Emerald;
+            apply.Location = new Point(0, 140);
+            apply.Size = new Size(220, 42);
+            apply.Click += delegate { ApplyMinecraftNow(); };
+            _mcCustom.Controls.Add(apply);
 
-            _chkMcSmooth = new CheckBox();
-            _chkMcSmooth.Text = "Iluminação Suave (AO)";
-            _chkMcSmooth.Location = new Point(14, 192); _chkMcSmooth.AutoSize = true;
-            tp.Controls.Add(_chkMcSmooth);
-
-            _chkMcVsync = new CheckBox();
-            _chkMcVsync.Text = "VSync (desligue para 200 FPS)";
-            _chkMcVsync.Location = new Point(220, 192); _chkMcVsync.AutoSize = true;
-            tp.Controls.Add(_chkMcVsync);
-
-            Button btnApplyMc = MakeBtn("Aplicar no Minecraft (options.txt)", 14, 236, 255, 36, Color.FromArgb(20, 165, 95));
-            btnApplyMc.Click += delegate {
-                ReadMinecraftFromUI();
-                ConfigStore.Save(_hud.Config);
-                SetStatus(ConfigStore.ApplyMinecraft(_hud.Config));
-                _hud.Invalidate();
-            };
-            tp.Controls.Add(btnApplyMc);
-
-            Button btnJvm = MakeBtn("Otimizar RAM + JVM do TLauncher", 282, 236, 286, 36, Color.FromArgb(0, 130, 215));
-            btnJvm.Click += delegate {
-                SetStatus(ConfigStore.OptimizeTLauncherJvm());
-            };
-            tp.Controls.Add(btnJvm);
-
-            AddLbl(tp, "Dica 200 FPS: No TLauncher, escolha uma versão Fabric + mods Sodium, Lithium e FerriteCore.", 14, 294);
-            AddLbl(tp, "Este botão já otimiza options.txt, optionsof.txt (OptiFine) e flags G1GC (2560 MB RAM).", 14, 316);
+            FgCard jvm = new FgCard();
+            jvm.Location = new Point(20, 460);
+            jvm.Size = new Size(804, 148);
+            page.Controls.Add(jvm);
+            jvm.Controls.Add(Ui.MakeLabel("OTIMIZADOR TLAUNCHER  •  1 CLIQUE", 18, 14, Ui.F8B, Ui.Cyan));
+            jvm.Controls.Add(Ui.MakeLabel("Define 2560 MB de RAM, flags JVM G1GC e GPU em alto desempenho para javaw.exe.", 18, 40, Ui.F9, Ui.Text));
+            jvm.Controls.Add(Ui.MakeLabel("Dica 200 FPS: no TLauncher, use Fabric + Sodium, Lithium e FerriteCore.", 18, 64, Ui.F8, Ui.Muted));
+            FgButton btnJvm = new FgButton();
+            btnJvm.Caption = "Otimizar RAM + JVM + GPU";
+            btnJvm.Fill = Ui.Cyan;
+            btnJvm.TextColor = Color.FromArgb(6, 14, 18);
+            btnJvm.Location = new Point(18, 94);
+            btnJvm.Size = new Size(260, 38);
+            btnJvm.Click += delegate { SetStatus(ConfigStore.OptimizeTLauncherJvm()); };
+            jvm.Controls.Add(btnJvm);
         }
 
-        private void BuildGenericTab(TabPage tp)
+        private void BuildGeneric(Panel page)
         {
-            AddLbl(tp, "Funciona em QUALQUER jogo aberto (sem injetar nada no processo):", 14, 12);
-            Button bPerf = MakeBtn("Desempenho", 14, 34, 125, 30, Color.FromArgb(0, 135, 230));
-            Button bMed = MakeBtn("Médio", 147, 34, 115, 30, Color.FromArgb(45, 58, 78));
-            Button bHigh = MakeBtn("Alto", 270, 34, 115, 30, Color.FromArgb(45, 58, 78));
-            Button bCust = MakeBtn("Personalizado", 393, 34, 135, 30, Color.FromArgb(45, 58, 78));
+            page.Controls.Add(Ui.MakeLabel("Qualquer jogo  •  sem injetar nada no processo", 22, 16, Ui.F13B, Ui.Text));
+            page.Controls.Add(Ui.MakeLabel("Prioridade de CPU, plano de energia, GPU e liberação de RAM para o processo escolhido.", 22, 44, Ui.F8, Ui.Muted));
 
-            bPerf.Click += delegate { _hud.Config.ApplyGenericPreset("Desempenho"); LoadFromConfig(); };
-            bMed.Click += delegate { _hud.Config.ApplyGenericPreset("Médio"); LoadFromConfig(); };
-            bHigh.Click += delegate { _hud.Config.ApplyGenericPreset("Alto"); LoadFromConfig(); };
-            bCust.Click += delegate { _hud.Config.GenProfile = "Personalizado"; SetStatus("Modo Personalizado genérico selecionado."); };
-            tp.Controls.AddRange(new Control[] { bPerf, bMed, bHigh, bCust });
+            FgCard detect = new FgCard();
+            detect.Location = new Point(20, 74);
+            detect.Size = new Size(804, 78);
+            page.Controls.Add(detect);
+            detect.Controls.Add(Ui.MakeLabel("JOGO DETECTADO", 18, 12, Ui.F8B, Ui.Muted));
+            _lblGenDetect = Ui.MakeLabel("Nenhum jogo em execução agora.", 18, 36, Ui.F11B, Ui.Text);
+            detect.Controls.Add(_lblGenDetect);
 
-            AddLbl(tp, "Processo do jogo:", 14, 84);
+            _genCards = MakePresetRow(page, 20, 168,
+                new string[] { "Desempenho", "Médio", "Alto", "Personalizado" },
+                new string[] { "Prioridade alta", "Equilíbrio", "Mais estável", "Ajuste fino" },
+                new string[] { "CPU High", "AboveNormal", "Normal", "Manual" },
+                false);
+            for (int i = 0; i < 4; i++)
+            {
+                int idx = i;
+                _genCards[i].Picked += delegate { ApplyGenericPresetByIndex(idx); };
+            }
+
+            page.Controls.Add(Ui.MakeLabel("Processo do jogo", 22, 300, Ui.F8, Ui.Muted));
             _cbGenProc = new ComboBox();
-            _cbGenProc.Location = new Point(140, 81); _cbGenProc.Size = new Size(300, 24);
-            tp.Controls.Add(_cbGenProc);
+            _cbGenProc.DropDownStyle = ComboBoxStyle.DropDown;
+            _cbGenProc.Location = new Point(22, 320);
+            _cbGenProc.Size = new Size(420, 26);
+            _cbGenProc.BackColor = Ui.Card;
+            _cbGenProc.ForeColor = Ui.Text;
+            _cbGenProc.FlatStyle = FlatStyle.Flat;
+            _cbGenProc.Font = Ui.F9;
+            page.Controls.Add(_cbGenProc);
 
-            Button btnRefresh = MakeBtn("Atualizar Lista", 448, 80, 120, 26, Color.FromArgb(55, 68, 88));
-            btnRefresh.Click += delegate { RefreshProcessList(); };
-            tp.Controls.Add(btnRefresh);
+            FgButton refresh = MakeGhost("Atualizar lista", 456, 318, 150, 30);
+            refresh.Click += delegate { RefreshProcessList(); };
+            page.Controls.Add(refresh);
 
-            AddLbl(tp, "Prioridade CPU:", 14, 124);
-            _cbGenPrio = AddCombo(tp, 140, 121, 150, new string[] { "High", "AboveNormal", "Normal" });
+            page.Controls.Add(Ui.MakeLabel("Prioridade da CPU", 22, 364, Ui.F8, Ui.Muted));
+            _cbGenPrio = AddCombo(page, 22, 384, 180, new string[] { "High", "AboveNormal", "Normal" });
+            page.Controls.Add(Ui.MakeLabel("Plano de energia", 222, 364, Ui.F8, Ui.Muted));
+            _cbGenPower = AddCombo(page, 222, 384, 180, new string[] { "Max", "Balanced" });
 
-            AddLbl(tp, "Plano de Energia:", 310, 124);
-            _cbGenPower = AddCombo(tp, 430, 121, 138, new string[] { "Max", "Balanced" });
+            page.Controls.Add(Ui.MakeLabel("Liberar RAM de fundo ao aplicar", 22, 430, Ui.F9, Ui.Text));
+            _tgGenTrim = new FgToggle();
+            _tgGenTrim.Location = new Point(280, 428);
+            page.Controls.Add(_tgGenTrim);
+            page.Controls.Add(Ui.MakeLabel("Forçar GPU em alto desempenho", 360, 430, Ui.F9, Ui.Text));
+            _tgGenGpu = new FgToggle();
+            _tgGenGpu.Location = new Point(620, 428);
+            page.Controls.Add(_tgGenGpu);
 
-            _chkGenTrim = new CheckBox();
-            _chkGenTrim.Text = "Liberar RAM de fundo ao aplicar";
-            _chkGenTrim.Location = new Point(14, 164); _chkGenTrim.AutoSize = true;
-            tp.Controls.Add(_chkGenTrim);
+            FgButton apply = new FgButton();
+            apply.Caption = "Aplicar otimização no jogo";
+            apply.Fill = Ui.Emerald;
+            apply.Location = new Point(22, 478);
+            apply.Size = new Size(280, 42);
+            apply.Click += delegate { ApplyGenericNow(); };
+            page.Controls.Add(apply);
 
-            _chkGenGpu = new CheckBox();
-            _chkGenGpu.Text = "Forçar GPU Alto Desempenho para este jogo";
-            _chkGenGpu.Location = new Point(260, 164); _chkGenGpu.AutoSize = true;
-            tp.Controls.Add(_chkGenGpu);
-
-            Button btnApplyGen = MakeBtn("Aplicar Otimização no Jogo Selecionado", 14, 212, 310, 38, Color.FromArgb(20, 165, 95));
-            btnApplyGen.Click += delegate {
-                ReadGenericFromUI();
-                ConfigStore.Save(_hud.Config);
-                string target = _hud.Config.GenTargetProcess;
-                if (string.IsNullOrEmpty(target)) target = _hud.GetDetectedProcName();
-                List<string> msgs = new List<string>();
-                msgs.Add(PcOptimizer.ActivatePowerPlan(_hud.Config.GenPowerMode == "Max"));
-                if (!string.IsNullOrEmpty(target))
-                {
-                    msgs.Add(PcOptimizer.ApplyCpuPriority(target, _hud.Config.GenPriority));
-                    if (_hud.Config.GenGpuHighPerf)
-                    {
-                        string exe = GameDetector.GetProcessExePath(target);
-                        if (PcOptimizer.SetGpuHighPerformance(exe)) msgs.Add("GPU Alto Desemp. OK");
-                    }
-                }
-                if (_hud.Config.GenTrimRam) msgs.Add(PcOptimizer.TrimMemoryNow(target));
-                SetStatus(string.Join(" | ", msgs.ToArray()));
-                _hud.Invalidate();
-            };
-            tp.Controls.Add(btnApplyGen);
-
-            AddLbl(tp, "Ao abrir qualquer jogo, o Fast Games detecta automaticamente e aplica prioridade + Game Booster.", 14, 272);
+            page.Controls.Add(Ui.MakeLabel("Ao abrir um jogo, o Fast Games detecta o processo e aplica prioridade + Game Booster automaticamente.", 22, 536, Ui.F8, Ui.Dim));
         }
 
-        private void BuildPcOptimizerTab(TabPage tp)
+        private void BuildOptimizer(Panel page)
         {
-            _chkOptPower = AddOptChk(tp, "1. Plano de Energia Máximo Desempenho", 14, 12);
-            _chkOptGameMode = AddOptChk(tp, "2. Ativar Modo de Jogo do Windows", 14, 36);
-            _chkOptDvr = AddOptChk(tp, "3. Desativar Xbox Game DVR / Gravação", 14, 60);
-            _chkOptTransp = AddOptChk(tp, "4. Desativar Transparência e Efeitos Visuais", 14, 84);
-            _chkOptBg = AddOptChk(tp, "5. Desativar Apps em Segundo Plano", 14, 108);
+            page.Controls.Add(Ui.MakeLabel("Otimizar PC para jogos pesados", 22, 16, Ui.F13B, Ui.Text));
+            page.Controls.Add(Ui.MakeLabel("Tudo é reversível. Sistema, drivers e anti-cheat nunca são encerrados.", 22, 44, Ui.F8, Ui.Muted));
 
-            _chkOptGpu = AddOptChk(tp, "6. GPU Alto Desempenho p/ Jogos", 308, 12);
-            _chkOptPrio = AddOptChk(tp, "7. Prioridade Alta de CPU no Jogo", 308, 36);
-            _chkOptTemp = AddOptChk(tp, "8. Limpar Arquivos Temporários (%TEMP%)", 308, 60);
-            _chkOptRam = AddOptChk(tp, "9. Liberar RAM Agora (Working Set Trim)", 308, 84);
-            _chkOptAutoBooster = AddOptChk(tp, "10. Encerrar apps dispensáveis auto ao jogar", 308, 108);
+            _tgOptAuto = AddOptCard(page, 20, 76, "Game Booster automático", "Ao detectar um jogo, encerra só apps da lista segura.");
+            _tgOptPower = AddOptCard(page, 422, 76, "Plano de energia", "Ativa Máximo Desempenho enquanto você joga.");
+            _tgOptGameMode = AddOptCard(page, 20, 156, "Modo de Jogo", "Liga o Game Mode do Windows.");
+            _tgOptDvr = AddOptCard(page, 422, 156, "Game DVR / gravação", "Desliga a captura em segundo plano do Xbox.");
+            _tgOptTransp = AddOptCard(page, 20, 236, "Efeitos visuais", "Reduz transparência e efeitos para ganhar FPS.");
+            _tgOptBg = AddOptCard(page, 422, 236, "Apps em segundo plano", "Impede apps de usuário de rodarem atrás do jogo.");
+            _tgOptGpu = AddOptCard(page, 20, 316, "GPU alto desempenho", "Marca Fortnite, Java e o jogo ativo.");
+            _tgOptPrio = AddOptCard(page, 422, 316, "Prioridade alta de CPU", "Sobe a prioridade do processo do jogo.");
+            _tgOptTemp = AddOptCard(page, 20, 396, "Limpar %TEMP%", "Apaga temporários que não estão em uso.");
+            _tgOptRam = AddOptCard(page, 422, 396, "Liberar RAM agora", "Faz trim do working set, sem fechar o jogo.");
 
-            Button btnOptAll = MakeBtn("Otimizar Tudo (Jogos Pesados)", 14, 144, 230, 36, Color.FromArgb(20, 165, 95));
-            btnOptAll.Click += delegate {
-                ReadOptimizerFromUI();
-                ConfigStore.Save(_hud.Config);
-                string res = PcOptimizer.OptimizeAll(_hud.Config, _hud.GetDetectedProcName(), _hud.GetDetectedExePath());
-                _txtOptLog.Text = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + res;
-                SetStatus("PC otimizado para jogos pesados!");
-            };
-            tp.Controls.Add(btnOptAll);
+            FgButton all = new FgButton();
+            all.Caption = "Otimizar tudo";
+            all.Fill = Ui.Emerald;
+            all.Location = new Point(20, 488);
+            all.Size = new Size(200, 42);
+            all.Click += delegate { OptimizePcNow(); };
+            page.Controls.Add(all);
 
-            Button btnKillBg = MakeBtn("Limpar Processos Agora", 252, 144, 165, 36, Color.FromArgb(210, 120, 20));
-            btnKillBg.Click += delegate {
+            FgButton clean = new FgButton();
+            clean.Caption = "Limpar processos";
+            clean.Fill = Ui.Amber;
+            clean.TextColor = Color.FromArgb(20, 14, 4);
+            clean.Location = new Point(232, 488);
+            clean.Size = new Size(190, 42);
+            clean.Click += delegate {
                 int c; long mb;
                 string res = PcOptimizer.KillDispensableProcesses(out c, out mb);
                 string ram = PcOptimizer.TrimMemoryNow(_hud.GetDetectedProcName());
-                _txtOptLog.Text = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + res + Environment.NewLine + ram;
+                _lblOptLog.Text = res + "  |  " + ram;
                 SetStatus(res);
             };
-            tp.Controls.Add(btnKillBg);
+            page.Controls.Add(clean);
 
-            Button btnRestore = MakeBtn("Restaurar Padrão", 425, 144, 143, 36, Color.FromArgb(80, 90, 108));
-            btnRestore.Click += delegate {
+            FgButton restore = MakeGhost("Restaurar padrão", 434, 488, 180, 42);
+            restore.Click += delegate {
                 string res = PcOptimizer.RestoreDefaults();
-                _txtOptLog.Text = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + res;
+                _lblOptLog.Text = res;
                 SetStatus("Padrão do Windows restaurado.");
             };
-            tp.Controls.Add(btnRestore);
+            page.Controls.Add(restore);
 
-            _txtOptLog = new TextBox();
-            _txtOptLog.Multiline = true;
-            _txtOptLog.ReadOnly = true;
-            _txtOptLog.ScrollBars = ScrollBars.Vertical;
-            _txtOptLog.BackColor = Color.FromArgb(14, 18, 25);
-            _txtOptLog.ForeColor = Color.FromArgb(165, 235, 185);
-            _txtOptLog.Location = new Point(14, 192);
-            _txtOptLog.Size = new Size(554, 148);
-            _txtOptLog.Text = "Pronto. Todas as otimizações são reversíveis e seguras (sem fechar sistema, drivers ou anti-cheat).";
-            tp.Controls.Add(_txtOptLog);
+            _lblOptLog = Ui.MakeLabel("Pronto. As otimizações alteram só o usuário atual (HKCU, energia e arquivos dos jogos).", 22, 546, Ui.F8, Ui.Muted);
+            _lblOptLog.MaximumSize = new Size(800, 40);
+            _lblOptLog.AutoSize = true;
+            page.Controls.Add(_lblOptLog);
         }
 
-        private CheckBox AddOptChk(TabPage tp, string text, int x, int y)
+        private void BuildHudPage(Panel page)
         {
-            CheckBox cb = new CheckBox();
-            cb.Text = text;
-            cb.Location = new Point(x, y);
-            cb.AutoSize = true;
-            tp.Controls.Add(cb);
-            return cb;
+            page.Controls.Add(Ui.MakeLabel("HUD e atalhos", 22, 16, Ui.F13B, Ui.Text));
+            page.Controls.Add(Ui.MakeLabel("O contador continua 100% externo, no topo e clicável através dele.", 22, 44, Ui.F8, Ui.Muted));
+
+            FgCard vis = new FgCard();
+            vis.Location = new Point(20, 76);
+            vis.Size = new Size(804, 150);
+            page.Controls.Add(vis);
+            vis.Controls.Add(Ui.MakeLabel("VISIBILIDADE", 18, 14, Ui.F8B, Ui.Muted));
+            vis.Controls.Add(Ui.MakeLabel("Mostrar HUD de FPS (F9)", 18, 48, Ui.F9, Ui.Text));
+            _tgHudVisible = new FgToggle();
+            _tgHudVisible.Location = new Point(730, 46);
+            _tgHudVisible.CheckedChanged += delegate {
+                if (_suppress) return;
+                _hud.Config.HudVisible = _tgHudVisible.Checked;
+                ConfigStore.Save(_hud.Config);
+                _hud.UpdateHudVisibility();
+            };
+            vis.Controls.Add(_tgHudVisible);
+
+            vis.Controls.Add(Ui.MakeLabel("Mostrar só com jogo aberto", 18, 96, Ui.F9, Ui.Text));
+            _tgOnlyInGame = new FgToggle();
+            _tgOnlyInGame.Location = new Point(730, 94);
+            _tgOnlyInGame.CheckedChanged += delegate {
+                if (_suppress) return;
+                _hud.Config.OnlyShowWhenGameRunning = _tgOnlyInGame.Checked;
+                ConfigStore.Save(_hud.Config);
+                _hud.UpdateHudVisibility();
+            };
+            vis.Controls.Add(_tgOnlyInGame);
+
+            FgCard look = new FgCard();
+            look.Location = new Point(20, 242);
+            look.Size = new Size(804, 230);
+            page.Controls.Add(look);
+            look.Controls.Add(Ui.MakeLabel("APARÊNCIA", 18, 14, Ui.F8B, Ui.Muted));
+            look.Controls.Add(Ui.MakeLabel("Posição na tela", 18, 48, Ui.F9, Ui.Text));
+            _cbHudCorner = AddCombo(look, 520, 44, 256, new string[] {
+                "Canto Superior Esquerdo", "Canto Superior Direito", "Canto Inferior Esquerdo", "Canto Inferior Direito"
+            });
+            _cbHudCorner.SelectedIndexChanged += delegate {
+                if (_suppress) return;
+                _hud.Config.HudCorner = CornerFromIndex(_cbHudCorner.SelectedIndex);
+                ConfigStore.Save(_hud.Config);
+                _hud.ApplyHudLayout();
+                _hud.UpdateHudVisibility();
+            };
+
+            look.Controls.Add(Ui.MakeLabel("Opacidade", 18, 100, Ui.F9, Ui.Text));
+            _slHudOpacity = new FgSlider();
+            _slHudOpacity.Minimum = 40;
+            _slHudOpacity.Maximum = 100;
+            _slHudOpacity.Location = new Point(500, 96);
+            _slHudOpacity.Size = new Size(230, 28);
+            _slHudOpacity.ValueChanged += delegate {
+                _lblHudOpacity.Text = _slHudOpacity.Value + "%";
+                if (_suppress) return;
+                _hud.Config.HudOpacity = _slHudOpacity.Value;
+                ConfigStore.Save(_hud.Config);
+                _hud.Invalidate();
+            };
+            look.Controls.Add(_slHudOpacity);
+            _lblHudOpacity = Ui.MakeLabel("92%", 740, 100, Ui.F9B, Ui.Cyan);
+            look.Controls.Add(_lblHudOpacity);
+
+            look.Controls.Add(Ui.MakeLabel("Modo detalhado (FPS + ms + RAM + sparkline)", 18, 152, Ui.F9, Ui.Text));
+            _tgHudDetailed = new FgToggle();
+            _tgHudDetailed.Location = new Point(730, 150);
+            _tgHudDetailed.CheckedChanged += delegate {
+                if (_suppress) return;
+                _hud.Config.HudDetailed = _tgHudDetailed.Checked;
+                ConfigStore.Save(_hud.Config);
+                _hud.ApplyHudLayout();
+                _hud.UpdateHudVisibility();
+            };
+            look.Controls.Add(_tgHudDetailed);
+            look.Controls.Add(Ui.MakeLabel("Compacto mostra só o FPS. Detalhado acrescenta frametime, RAM e o mini gráfico.", 18, 190, Ui.F8, Ui.Muted));
+
+            FgCard keys = new FgCard();
+            keys.Location = new Point(20, 488);
+            keys.Size = new Size(804, 118);
+            page.Controls.Add(keys);
+            keys.Controls.Add(Ui.MakeLabel("ATALHOS", 18, 14, Ui.F8B, Ui.Muted));
+            keys.Controls.Add(Ui.MakeLabel("F8  abre ou fecha este menu", 18, 46, Ui.F11B, Ui.Text));
+            keys.Controls.Add(Ui.MakeLabel("F9  mostra ou esconde o contador de FPS", 18, 74, Ui.F11B, Ui.Text));
         }
 
-        private Label AddLbl(Control parent, string text, int x, int y)
+        private FgPresetCard[] MakePresetRow(Panel page, int x, int y, string[] titles, string[] subs, string[] badges, bool fortnite)
         {
-            Label l = new Label();
-            l.Text = text;
-            l.Location = new Point(x, y);
-            l.AutoSize = true;
-            parent.Controls.Add(l);
-            return l;
+            FgPresetCard[] cards = new FgPresetCard[4];
+            for (int i = 0; i < 4; i++)
+            {
+                FgPresetCard card = new FgPresetCard();
+                card.Title = titles[i];
+                card.Subtitle = subs[i];
+                card.Badge = badges[i];
+                card.Location = new Point(x + i * 204, y);
+                card.Size = new Size(192, 112);
+                int idx = i;
+                if (fortnite)
+                    card.Picked += delegate { ApplyFortnitePresetByIndex(idx); };
+                else if (page == _pages[2])
+                    card.Picked += delegate { ApplyMinecraftPresetByIndex(idx); };
+                page.Controls.Add(card);
+                cards[i] = card;
+            }
+            return cards;
+        }
+
+        private FgToggle AddOptCard(Panel page, int x, int y, string title, string sub)
+        {
+            FgCard card = new FgCard();
+            card.Location = new Point(x, y);
+            card.Size = new Size(398, 70);
+            page.Controls.Add(card);
+            card.Controls.Add(Ui.MakeLabel(title, 16, 12, Ui.F9B, Ui.Text));
+            card.Controls.Add(Ui.MakeLabel(sub, 16, 36, Ui.F8, Ui.Muted));
+            FgToggle tg = new FgToggle();
+            tg.Location = new Point(336, 22);
+            tg.CheckedChanged += delegate {
+                if (_suppress) return;
+                ReadOptimizerFromUI();
+                ConfigStore.Save(_hud.Config);
+            };
+            card.Controls.Add(tg);
+            return tg;
+        }
+
+        private FgToggle AddToggleRow(Control parent, string text, int x, int y)
+        {
+            parent.Controls.Add(Ui.MakeLabel(text, x, y, Ui.F9, Ui.Text));
+            FgToggle tg = new FgToggle();
+            int tx = x + 250;
+            if (tx + 50 > parent.Width) tx = parent.Width - 56;
+            tg.Location = new Point(tx, y - 2);
+            parent.Controls.Add(tg);
+            return tg;
         }
 
         private ComboBox AddCombo(Control parent, int x, int y, int w, string[] items)
         {
             ComboBox cb = new ComboBox();
-            cb.DropDownStyle = ComboBoxStyle.DropDownList;
+            Ui.StyleCombo(cb);
             cb.Location = new Point(x, y);
-            cb.Size = new Size(w, 24);
+            cb.Size = new Size(w, 26);
             cb.Items.AddRange(items);
             parent.Controls.Add(cb);
             return cb;
         }
 
-        private Button MakeBtn(string text, int x, int y, int w, int h, Color bg)
+        private FgButton MakeGhost(string text, int x, int y, int w, int h)
         {
-            Button b = new Button();
-            b.Text = text;
+            FgButton b = new FgButton();
+            b.Caption = text;
+            b.Ghost = true;
             b.Location = new Point(x, y);
             b.Size = new Size(w, h);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 0;
-            b.BackColor = bg;
-            b.ForeColor = Color.White;
-            b.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
-            b.Cursor = Cursors.Hand;
             return b;
+        }
+
+        private void HookFnCustom()
+        {
+            EventHandler mark = delegate { MarkFnCustom(); };
+            _cbFnRes.SelectedIndexChanged += mark;
+            _cbFnRender.SelectedIndexChanged += mark;
+            _cbFnFps.SelectedIndexChanged += mark;
+            _cbFnView.SelectedIndexChanged += mark;
+            _cbFnTex.SelectedIndexChanged += mark;
+            _cbFnShad.SelectedIndexChanged += mark;
+            _cbFnEff.SelectedIndexChanged += mark;
+            _cbFnAa.SelectedIndexChanged += mark;
+            _cbFnPost.SelectedIndexChanged += mark;
+            _cbFnFol.SelectedIndexChanged += mark;
+            _cbFnMesh.SelectedIndexChanged += mark;
+        }
+
+        private void MarkFnCustom()
+        {
+            if (_suppress) return;
+            _hud.Config.FnProfile = "Personalizado";
+            HighlightCards(_fnCards, "Personalizado");
+        }
+
+        private void MarkMcCustom()
+        {
+            if (_suppress) return;
+            _hud.Config.McProfile = "Personalizado";
+            HighlightCards(_mcCards, "Personalizado");
+        }
+
+        private void ApplyFortnitePresetByIndex(int idx)
+        {
+            string[] names = new string[] { "Desempenho", "Médio", "Alto", "Personalizado" };
+            if (idx == 3)
+            {
+                _hud.Config.FnProfile = "Personalizado";
+                SetStatus("Modo Personalizado do Fortnite selecionado.");
+            }
+            else
+            {
+                _hud.Config.ApplyFortnitePreset(names[idx]);
+                SetStatus("Preset Fortnite: " + names[idx]);
+            }
+            LoadFromConfig();
+        }
+
+        private void ApplyMinecraftPresetByIndex(int idx)
+        {
+            string[] names = new string[] { "Desempenho", "Médio", "Alto", "Personalizado" };
+            if (idx == 3)
+            {
+                _hud.Config.McProfile = "Personalizado";
+                SetStatus("Modo Personalizado do Minecraft selecionado.");
+            }
+            else
+            {
+                _hud.Config.ApplyMinecraftPreset(names[idx]);
+                SetStatus("Preset Minecraft: " + names[idx]);
+            }
+            LoadFromConfig();
+        }
+
+        private void ApplyGenericPresetByIndex(int idx)
+        {
+            string[] names = new string[] { "Desempenho", "Médio", "Alto", "Personalizado" };
+            if (idx == 3)
+            {
+                _hud.Config.GenProfile = "Personalizado";
+                SetStatus("Modo Personalizado genérico selecionado.");
+            }
+            else
+            {
+                _hud.Config.ApplyGenericPreset(names[idx]);
+                SetStatus("Preset genérico: " + names[idx]);
+            }
+            LoadFromConfig();
+        }
+
+        private void ApplyDashPreset(int idx)
+        {
+            string game = _hud.Config.ActiveGame;
+            if (_gameRunning && !string.IsNullOrEmpty(_gameType)) game = _gameType;
+            if (game == "Minecraft") ApplyMinecraftPresetByIndex(idx);
+            else if (game == "Generico") ApplyGenericPresetByIndex(idx);
+            else ApplyFortnitePresetByIndex(idx);
+        }
+
+        private void ApplyFortniteNow()
+        {
+            ReadFortniteFromUI();
+            ConfigStore.Save(_hud.Config);
+            SetStatus(ConfigStore.ApplyFortnite(_hud.Config));
+            _hud.Invalidate();
+        }
+
+        private void ApplyMinecraftNow()
+        {
+            ReadMinecraftFromUI();
+            ConfigStore.Save(_hud.Config);
+            SetStatus(ConfigStore.ApplyMinecraft(_hud.Config));
+            _hud.Invalidate();
+        }
+
+        private void ApplyGenericNow()
+        {
+            ReadGenericFromUI();
+            ConfigStore.Save(_hud.Config);
+            string target = _hud.Config.GenTargetProcess;
+            if (string.IsNullOrEmpty(target)) target = _hud.GetDetectedProcName();
+            List<string> msgs = new List<string>();
+            msgs.Add(PcOptimizer.ActivatePowerPlan(_hud.Config.GenPowerMode == "Max"));
+            if (!string.IsNullOrEmpty(target))
+            {
+                msgs.Add(PcOptimizer.ApplyCpuPriority(target, _hud.Config.GenPriority));
+                if (_hud.Config.GenGpuHighPerf)
+                {
+                    string exe = GameDetector.GetProcessExePath(target);
+                    if (PcOptimizer.SetGpuHighPerformance(exe)) msgs.Add("GPU Alto Desemp. OK");
+                }
+            }
+            if (_hud.Config.GenTrimRam) msgs.Add(PcOptimizer.TrimMemoryNow(target));
+            SetStatus(string.Join(" | ", msgs.ToArray()));
+            _hud.Invalidate();
+        }
+
+        private void OptimizePcNow()
+        {
+            ReadOptimizerFromUI();
+            ConfigStore.Save(_hud.Config);
+            string res = PcOptimizer.OptimizeAll(_hud.Config, _hud.GetDetectedProcName(), _hud.GetDetectedExePath());
+            _lblOptLog.Text = res;
+            SetStatus("PC otimizado para jogos pesados.");
+        }
+
+        private void DoTurboBoost()
+        {
+            string game = _gameRunning && !string.IsNullOrEmpty(_gameType) ? _gameType : _hud.Config.ActiveGame;
+            List<string> msgs = new List<string>();
+            if (game == "Minecraft")
+            {
+                _hud.Config.ApplyMinecraftPreset("Desempenho");
+                ConfigStore.Save(_hud.Config);
+                msgs.Add(ConfigStore.ApplyMinecraft(_hud.Config));
+                msgs.Add(ConfigStore.OptimizeTLauncherJvm());
+            }
+            else if (game == "Generico")
+            {
+                _hud.Config.ApplyGenericPreset("Desempenho");
+                ConfigStore.Save(_hud.Config);
+                ApplyGenericNow();
+            }
+            else
+            {
+                _hud.Config.ApplyFortnitePreset("Desempenho");
+                ConfigStore.Save(_hud.Config);
+                msgs.Add(ConfigStore.ApplyFortnite(_hud.Config));
+            }
+            msgs.Add(PcOptimizer.OptimizeAll(_hud.Config, _hud.GetDetectedProcName(), _hud.GetDetectedExePath()));
+            LoadFromConfig();
+            SetStatus("TURBO BOOST aplicado. " + string.Join(" | ", msgs.ToArray()));
+            _hud.Invalidate();
         }
 
         private void LoadFromConfig()
@@ -2047,54 +3294,72 @@ namespace FastGamesOverlay
             _suppress = true;
             OverlayConfig c = _hud.Config;
 
-            _chkHudVisible.Checked = c.HudVisible;
-            _chkOnlyInGame.Checked = c.OnlyShowWhenGameRunning;
+            _tgHudVisible.Checked = c.HudVisible;
+            _tgOnlyInGame.Checked = c.OnlyShowWhenGameRunning;
+            _tgHudDetailed.Checked = c.HudDetailed;
+            _cbHudCorner.SelectedIndex = CornerToIndex(c.HudCorner);
+            _slHudOpacity.Value = Ui.Clamp(c.HudOpacity, 40, 100);
+            _lblHudOpacity.Text = _slHudOpacity.Value + "%";
 
-            // Fortnite
             string resStr = c.FnResX + "x" + c.FnResY;
             _cbFnRes.SelectedIndex = Math.Max(0, _cbFnRes.Items.IndexOf(resStr));
             _cbFnRender.SelectedIndex = Math.Max(0, _cbFnRender.Items.IndexOf(c.FnRenderMode));
-            _tbFn3D.Value = Math.Max(50, Math.Min(100, c.FnRes3D));
-            _lblFn3DVal.Text = _tbFn3D.Value + "%";
+            _slFn3D.Value = Ui.Clamp(c.FnRes3D, 50, 100);
+            _lblFn3DVal.Text = _slFn3D.Value + "%";
             string fpsKey = c.FnFpsLimit <= 0 ? "Ilimitado" : c.FnFpsLimit.ToString();
             _cbFnFps.SelectedIndex = Math.Max(0, _cbFnFps.Items.IndexOf(fpsKey));
-            _cbFnView.SelectedIndex = Clamp(c.FnViewDistance, 0, 3);
-            _cbFnTex.SelectedIndex = Clamp(c.FnTextures, 0, 3);
-            _cbFnShad.SelectedIndex = Clamp(c.FnShadows, 0, 3);
-            _cbFnEff.SelectedIndex = Clamp(c.FnEffects, 0, 3);
+            _cbFnView.SelectedIndex = Ui.Clamp(c.FnViewDistance, 0, 3);
+            _cbFnTex.SelectedIndex = Ui.Clamp(c.FnTextures, 0, 3);
+            _cbFnShad.SelectedIndex = Ui.Clamp(c.FnShadows, 0, 3);
+            _cbFnEff.SelectedIndex = Ui.Clamp(c.FnEffects, 0, 3);
+            _cbFnAa.SelectedIndex = Ui.Clamp(c.FnAntiAliasing, 0, 3);
+            _cbFnPost.SelectedIndex = Ui.Clamp(c.FnPostProcess, 0, 3);
+            _cbFnFol.SelectedIndex = Ui.Clamp(c.FnFoliage, 0, 3);
+            _cbFnMesh.SelectedIndex = Ui.Clamp(c.FnMeshQuality, 0, 3);
+            HighlightCards(_fnCards, c.FnProfile);
 
-            // Minecraft
-            _numMcRender.Value = Clamp(c.McRenderDistance, 2, 24);
-            _numMcSim.Value = Clamp(c.McSimDistance, 5, 16);
-            _cbMcGraphics.SelectedIndex = Clamp(c.McGraphicsMode, 0, 1);
-            _cbMcClouds.SelectedIndex = Clamp(c.McClouds, 0, 2);
-            _cbMcParticles.SelectedIndex = Clamp(c.McParticles, 0, 2);
+            _numMcRender.Value = Ui.Clamp(c.McRenderDistance, 2, 24);
+            _numMcSim.Value = Ui.Clamp(c.McSimDistance, 5, 16);
+            _cbMcGraphics.SelectedIndex = Ui.Clamp(c.McGraphicsMode, 0, 1);
+            _cbMcClouds.SelectedIndex = Ui.Clamp(c.McClouds, 0, 2);
+            _cbMcParticles.SelectedIndex = Ui.Clamp(c.McParticles, 0, 2);
             string mcFpsStr = c.McMaxFps >= 260 ? "Ilimitado (260)" : c.McMaxFps.ToString();
             _cbMcMaxFps.SelectedIndex = Math.Max(0, _cbMcMaxFps.Items.IndexOf(mcFpsStr));
-            _chkMcSmooth.Checked = c.McSmoothLighting;
-            _chkMcVsync.Checked = c.McVsync;
+            _tgMcSmooth.Checked = c.McSmoothLighting;
+            _tgMcVsync.Checked = c.McVsync;
+            HighlightCards(_mcCards, c.McProfile);
 
-            // Generic
             RefreshProcessList();
             if (!string.IsNullOrEmpty(c.GenTargetProcess)) _cbGenProc.Text = c.GenTargetProcess;
             _cbGenPrio.SelectedIndex = Math.Max(0, _cbGenPrio.Items.IndexOf(c.GenPriority));
             _cbGenPower.SelectedIndex = Math.Max(0, _cbGenPower.Items.IndexOf(c.GenPowerMode));
-            _chkGenTrim.Checked = c.GenTrimRam;
-            _chkGenGpu.Checked = c.GenGpuHighPerf;
+            _tgGenTrim.Checked = c.GenTrimRam;
+            _tgGenGpu.Checked = c.GenGpuHighPerf;
+            HighlightCards(_genCards, c.GenProfile);
+            HighlightCards(_dashPresets, c.GetActiveProfileName());
 
-            // Optimizer
-            _chkOptPower.Checked = c.OptPowerPlan;
-            _chkOptGameMode.Checked = c.OptGameMode;
-            _chkOptDvr.Checked = c.OptDisableGameDvr;
-            _chkOptTransp.Checked = c.OptDisableTransparency;
-            _chkOptBg.Checked = c.OptDisableBgApps;
-            _chkOptGpu.Checked = c.OptGpuHighPerf;
-            _chkOptPrio.Checked = c.OptHighCpuPriority;
-            _chkOptTemp.Checked = c.OptCleanTemp;
-            _chkOptRam.Checked = c.OptTrimRam;
-            _chkOptAutoBooster.Checked = c.AutoGameBooster;
+            _tgOptPower.Checked = c.OptPowerPlan;
+            _tgOptGameMode.Checked = c.OptGameMode;
+            _tgOptDvr.Checked = c.OptDisableGameDvr;
+            _tgOptTransp.Checked = c.OptDisableTransparency;
+            _tgOptBg.Checked = c.OptDisableBgApps;
+            _tgOptGpu.Checked = c.OptGpuHighPerf;
+            _tgOptPrio.Checked = c.OptHighCpuPriority;
+            _tgOptTemp.Checked = c.OptCleanTemp;
+            _tgOptRam.Checked = c.OptTrimRam;
+            _tgOptAuto.Checked = c.AutoGameBooster;
 
             _suppress = false;
+        }
+
+        private void HighlightCards(FgPresetCard[] cards, string profile)
+        {
+            if (cards == null) return;
+            for (int i = 0; i < cards.Length; i++)
+            {
+                cards[i].Selected = string.Equals(cards[i].Title, profile, StringComparison.OrdinalIgnoreCase);
+                cards[i].Invalidate();
+            }
         }
 
         private void ReadFortniteFromUI()
@@ -2107,13 +3372,17 @@ namespace FastGamesOverlay
                 if (int.TryParse(wh[0], out w) && int.TryParse(wh[1], out h)) { c.FnResX = w; c.FnResY = h; }
             }
             c.FnRenderMode = _cbFnRender.Text;
-            c.FnRes3D = _tbFn3D.Value;
+            c.FnRes3D = _slFn3D.Value;
             int lim;
             c.FnFpsLimit = int.TryParse(_cbFnFps.Text, out lim) ? lim : 0;
             c.FnViewDistance = _cbFnView.SelectedIndex;
             c.FnTextures = _cbFnTex.SelectedIndex;
             c.FnShadows = _cbFnShad.SelectedIndex;
             c.FnEffects = _cbFnEff.SelectedIndex;
+            c.FnAntiAliasing = _cbFnAa.SelectedIndex;
+            c.FnPostProcess = _cbFnPost.SelectedIndex;
+            c.FnFoliage = _cbFnFol.SelectedIndex;
+            c.FnMeshQuality = _cbFnMesh.SelectedIndex;
             c.ActiveGame = "Fortnite";
         }
 
@@ -2127,8 +3396,8 @@ namespace FastGamesOverlay
             c.McParticles = _cbMcParticles.SelectedIndex;
             int lim;
             c.McMaxFps = int.TryParse(_cbMcMaxFps.Text, out lim) ? lim : 260;
-            c.McSmoothLighting = _chkMcSmooth.Checked;
-            c.McVsync = _chkMcVsync.Checked;
+            c.McSmoothLighting = _tgMcSmooth.Checked;
+            c.McVsync = _tgMcVsync.Checked;
             c.ActiveGame = "Minecraft";
         }
 
@@ -2138,28 +3407,29 @@ namespace FastGamesOverlay
             c.GenTargetProcess = (_cbGenProc.Text ?? "").Trim();
             c.GenPriority = _cbGenPrio.Text;
             c.GenPowerMode = _cbGenPower.Text;
-            c.GenTrimRam = _chkGenTrim.Checked;
-            c.GenGpuHighPerf = _chkGenGpu.Checked;
+            c.GenTrimRam = _tgGenTrim.Checked;
+            c.GenGpuHighPerf = _tgGenGpu.Checked;
             c.ActiveGame = "Generico";
         }
 
         private void ReadOptimizerFromUI()
         {
             OverlayConfig c = _hud.Config;
-            c.OptPowerPlan = _chkOptPower.Checked;
-            c.OptGameMode = _chkOptGameMode.Checked;
-            c.OptDisableGameDvr = _chkOptDvr.Checked;
-            c.OptDisableTransparency = _chkOptTransp.Checked;
-            c.OptDisableBgApps = _chkOptBg.Checked;
-            c.OptGpuHighPerf = _chkOptGpu.Checked;
-            c.OptHighCpuPriority = _chkOptPrio.Checked;
-            c.OptCleanTemp = _chkOptTemp.Checked;
-            c.OptTrimRam = _chkOptRam.Checked;
-            c.AutoGameBooster = _chkOptAutoBooster.Checked;
+            c.OptPowerPlan = _tgOptPower.Checked;
+            c.OptGameMode = _tgOptGameMode.Checked;
+            c.OptDisableGameDvr = _tgOptDvr.Checked;
+            c.OptDisableTransparency = _tgOptTransp.Checked;
+            c.OptDisableBgApps = _tgOptBg.Checked;
+            c.OptGpuHighPerf = _tgOptGpu.Checked;
+            c.OptHighCpuPriority = _tgOptPrio.Checked;
+            c.OptCleanTemp = _tgOptTemp.Checked;
+            c.OptTrimRam = _tgOptRam.Checked;
+            c.AutoGameBooster = _tgOptAuto.Checked;
         }
 
         private void RefreshProcessList()
         {
+            if (_cbGenProc == null) return;
             string prev = _cbGenProc.Text;
             _cbGenProc.Items.Clear();
             foreach (string p in GameDetector.ListSelectableProcesses())
@@ -2174,23 +3444,82 @@ namespace FastGamesOverlay
             _suppress = true;
             if (running)
             {
-                if (gameType == "Fortnite") _tabs.SelectedIndex = 0;
-                else if (gameType == "Minecraft") _tabs.SelectedIndex = 1;
-                else if (gameType == "Generico") _tabs.SelectedIndex = 2;
+                if (gameType == "Fortnite") ShowPage(1);
+                else if (gameType == "Minecraft") ShowPage(2);
+                else if (gameType == "Generico") ShowPage(3);
+                else ShowPage(0);
             }
+            else ShowPage(0);
             _suppress = false;
         }
 
         public void UpdateDetectedStatus(bool running, string gameType, string procName)
         {
-            if (running)
-                _lblDetected.Text = "Jogo ativo detectado: " + procName + " (" + gameType + ") | RAM livre: " + PcOptimizer.GetAvailRamMB() + " MB";
-            else
-                _lblDetected.Text = "Nenhum jogo em foco | RAM livre: " + PcOptimizer.GetAvailRamMB() + " MB | F8 Menu • F9 FPS";
+            _gameRunning = running;
+            _gameType = gameType ?? "";
+            _procName = procName ?? "";
+            if (_title != null) _title.Invalidate();
+            if (_lblGenDetect != null)
+            {
+                _lblGenDetect.Text = running
+                    ? (procName + "  •  " + gameType)
+                    : "Nenhum jogo em execução agora.";
+            }
+            if (_lblGamePill != null)
+            {
+                _lblGamePill.Text = running
+                    ? ("Jogo ativo: " + (string.IsNullOrEmpty(procName) ? gameType : procName))
+                    : "Nenhum jogo detectado";
+            }
+            PulseLiveStats();
         }
 
-        private void SetStatus(string msg) { _lblStatus.Text = msg; }
-        private static int Clamp(int v, int min, int max) { return v < min ? min : (v > max ? max : v); }
+        public void PulseLiveStats()
+        {
+            if (_lblFpsBig == null) return;
+            int fps = _hud.GetCurrentFps();
+            _lblFpsBig.Text = fps.ToString(CultureInfo.InvariantCulture);
+            _lblFpsBig.ForeColor = Ui.FpsColor(fps);
+            _spark.LineColor = Ui.FpsColor(fps);
+            _spark.SetSamples(_hud.GetFpsHistory());
+            int ram = PcOptimizer.GetRamLoadPercent();
+            long avail = PcOptimizer.GetAvailRamMB();
+            _ramMeter.Percent = ram;
+            _ramMeter.Fill = ram >= 85 ? Ui.Coral : (ram >= 70 ? Ui.Amber : Ui.Cyan);
+            _ramMeter.Invalidate();
+            _lblRam.Text = string.Format("RAM {0}%  •  {1} MB livres", ram, avail);
+            double ms = fps > 0 ? 1000.0 / fps : 0;
+            _lblFpsHint.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0} ms  •  DWM até {1} Hz", ms, DwmFpsMeter.MonitorRefreshHz);
+            _lblLive.Text = string.Format("FPS {0}   RAM {1}%", fps, ram);
+            HighlightCards(_dashPresets, _hud.Config.GetActiveProfileName());
+        }
+
+        private void SetStatus(string msg)
+        {
+            _lblStatus.Text = msg;
+            _lblStatus.ForeColor = Ui.Emerald;
+            if (_toastTimer != null)
+            {
+                _toastTimer.Stop();
+                _toastTimer.Start();
+            }
+        }
+
+        private static int CornerToIndex(string corner)
+        {
+            if (corner == "TopRight") return 1;
+            if (corner == "BottomLeft") return 2;
+            if (corner == "BottomRight") return 3;
+            return 0;
+        }
+
+        private static string CornerFromIndex(int i)
+        {
+            if (i == 1) return "TopRight";
+            if (i == 2) return "BottomLeft";
+            if (i == 3) return "BottomRight";
+            return "TopLeft";
+        }
     }
 
     public static class Program
@@ -2198,7 +3527,6 @@ namespace FastGamesOverlay
         [STAThread]
         public static void Main(string[] args)
         {
-            // Support CLI test/apply modes so automated verification can test real execution cleanly
             if (args != null && args.Length > 0)
             {
                 string cmd = args[0].ToLowerInvariant();
