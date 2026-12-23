@@ -1,0 +1,94 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compilar executáveis
+        shell: pwsh
+        run: .\build.ps1
+
+      - name: Validar executáveis
+        shell: pwsh
+        run: |
+          $files = @(
+            "dist/FastGamesOverlay.exe",
+            "dist/FastGamesOverlay-Setup.exe"
+          )
+          foreach ($f in $files) {
+            if (-not (Test-Path $f)) {
+              throw "Arquivo não gerado: $f"
+            }
+            $size = (Get-Item $f).Length
+            if ($size -le 0) {
+              throw "Arquivo vazio: $f"
+            }
+            Write-Host "$f OK ($size bytes)"
+          }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FastGamesOverlay-v2.0
+          path: |
+            dist/FastGamesOverlay.exe
+            dist/FastGamesOverlay-Setup.exe
+          if-no-files-found: error
+
+      - name: Definir tag da Release
+        id: meta
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}" -like "refs/tags/*") {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $tag = "v2.0.0"
+          }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "Release tag: $tag"
+
+      - name: Publicar Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Fast Games Overlay ${{ steps.meta.outputs.tag }}
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/FastGamesOverlay-Setup.exe
+            dist/FastGamesOverlay.exe
+          body: |
+            ## Fast Games Overlay v2.0
+
+            Overlay externo multi-jogo com HUD de FPS ao vivo.
+
+            ### Download
+            - **FastGamesOverlay-Setup.exe** — instalador recomendado
+            - **FastGamesOverlay.exe** — aplicativo portátil
+
+            ### Atalhos
+            - **F8** — abrir/fechar o Menu
+            - **F9** — mostrar/esconder o contador de FPS
+
+            ### Como instalar
+            1. Baixe `FastGamesOverlay-Setup.exe`
+            2. Execute o instalador
+            3. Use **F8** para o Menu e **F9** para o FPS
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

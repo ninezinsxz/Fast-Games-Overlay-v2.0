@@ -1,0 +1,23 @@
+# Build
+dist/
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+
+# Backups gerados pelo aplicativo
+*.bak*
+*.bak-*
+
+# Visual Studio / Rider
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Sistema
+Thumbs.db
+Desktop.ini
+.DS_Store
